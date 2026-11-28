@@ -50,29 +50,37 @@ jobs:
   compose:
     # The one-command local run (M5): build all images, start the stack, and check the web app and its /api proxy answer.
     runs-on: ubuntu-latest
+    env:
+      APP_USERNAME: ci
+      APP_PASSWORD: ci-password-long-enough
     steps:
       - uses: actions/checkout@v4
       - name: Start database, API and web app
         run: |
           cp .env.example .env
+          printf 'APP_USERNAME=%s\nAPP_PASSWORD=%s\n' "$APP_USERNAME" "$APP_PASSWORD" >> .env
           docker compose up -d --build
-      - name: Web app is served
+      - name: Web app is served, only with the password
         run: |
           for i in $(seq 1 60); do
-            curl -fsS http://localhost:8080/ | grep -q '<sl-root>' && break
+            curl -fsS -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/ | grep -q '<sl-root>' && break
             sleep 2
           done
-          curl -fsS http://localhost:8080/ | grep -q '<sl-root>'
-          curl -fsS http://localhost:8080/waste | grep -q '<sl-root>'
+          curl -fsS -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/ | grep -q '<sl-root>'
+          curl -fsS -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/waste | grep -q '<sl-root>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u "$APP_USERNAME:wrong-password-123" http://localhost:8080/)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/items)" = "401"
       - name: API answers through the web app's /api proxy
         run: |
-          # Until sign-in (M8) the API rejects a request without a store id with 401, which proves nginx reached Spring Boot.
+          # With the password, the API itself rejects a request without a store id with a problem+json 401,
+          # which proves nginx reached Spring Boot.
           for i in $(seq 1 90); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/items || true)
-            [ "$code" = "401" ] && exit 0
+            got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items || true)
+            case "$got" in "401 application/problem+json"*) exit 0;; esac
             sleep 2
           done
-          echo "Expected 401 from the API, got $code"
+          echo "Expected a problem+json 401 from the API, got $got"
           exit 1
       - name: Logs on failure
         if: failure()
