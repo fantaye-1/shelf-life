@@ -6,11 +6,31 @@ Square doesn't track expiry dates, so stores lose money on products that expire 
 
 > Status: **planning / early development.** See [docs/PLAN.md](docs/PLAN.md) for the product plan, architecture and milestones.
 
-## Build and run
+## Run everything with Docker (one command)
+
+You need **Docker** with Compose. This starts the database, the API and the web app together:
+
+```sh
+cp .env.example .env      # then set DATABASE_PASSWORD to something private
+docker compose up --build
+```
+
+Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port). The web app forwards `/api` calls to the API, and the data is kept in the `db-data` Docker volume between restarts. Stop with `Ctrl+C`, or `docker compose down` (add `-v` to also delete the data).
+
+The app is only reachable from this computer: there is no sign-in until M8, so don't publish the port to a network.
+
+## Build and run for development
 
 You need **Java 17** or newer and **Docker** (the tests start a throwaway PostgreSQL with Testcontainers). Maven is downloaded automatically by the Maven wrapper.
 
-To run the API you also need a PostgreSQL database. Until docker-compose lands (M5), start one with:
+To run the API on its own you also need a PostgreSQL database. Start only the database from the compose file:
+
+```sh
+cp .env.example .env      # set DATABASE_PASSWORD
+docker compose up -d db   # PostgreSQL on the compose network
+```
+
+or run one directly:
 
 ```sh
 docker run -d --name shelflife-db -p 5432:5432 \
