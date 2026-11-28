@@ -15,9 +15,9 @@ cp .env.example .env      # then set DATABASE_PASSWORD to something private
 docker compose up --build
 ```
 
-Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port). The web app forwards `/api` calls to the API, and the data is kept in the `db-data` Docker volume between restarts. Stop with `Ctrl+C`, or `docker compose down` (add `-v` to also delete the data).
+Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port) and sign in with `APP_USERNAME` and `APP_PASSWORD` from `.env`. The web container won't start without them; the password must be at least 12 characters and is stored only as a hash. The web app forwards `/api` calls to the API, and the data is kept in the `db-data` Docker volume between restarts. Stop with `Ctrl+C`, or `docker compose down` (add `-v` to also delete the data).
 
-The app is only reachable from this computer: there is no sign-in until M8, so don't publish the port to a network.
+The app is only reachable from this computer. To use it from a phone, reach it over a private network such as [Tailscale](https://tailscale.com) (`tailscale serve --bg 8080` on the server), not a public port: the single shared login is basic sign-in until full accounts arrive in M8.
 
 ## Connect your Square store
 

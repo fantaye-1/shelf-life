@@ -36,7 +36,11 @@ services:
 
   web:
     build: ./web
-    # Bound to this computer only: there is no sign-in until M8, so don't expose it to the network.
+    environment:
+      APP_USERNAME: ${APP_USERNAME:?Set APP_USERNAME in .env}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env (12+ characters)}
+    # Bound to this computer only. To reach it from a phone, use a private network such as Tailscale
+    # (`tailscale serve`), not a public port: the password is basic sign-in, not full accounts (M8).
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     depends_on:
