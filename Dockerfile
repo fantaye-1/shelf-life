@@ -2,6 +2,8 @@
 
 # Build stage: compile with the Maven wrapper. Tests run in CI (they need Docker for Testcontainers), not here.
 FROM eclipse-temurin:17-jdk AS build
+# The Maven wrapper needs unzip to unpack Maven, and the JDK image doesn't ship it.
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
