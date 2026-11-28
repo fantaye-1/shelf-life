@@ -13,56 +13,20 @@ import com.shelflife.store.Location;
 import com.shelflife.store.LocationRepository;
 import com.shelflife.store.Merchant;
 import com.shelflife.store.MerchantRepository;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 
 /**
  * Runs the sync against a fake Square and the real database. The database is shared by the tests
  * in this class, so each test uses its own Square merchant id.
  */
 @SpringBootTest
-@Import({TestcontainersConfiguration.class, SquareCatalogSyncTest.Fakes.class})
+@Import({TestcontainersConfiguration.class, FakeSquare.Config.class})
 class SquareCatalogSyncTest {
-
-    /** A Square that returns whatever the test put in it. */
-    static final class FakeSquare implements SquareApi {
-        SquareMerchant merchant;
-        final List<SquareLocation> locations = new ArrayList<>();
-        final List<SquareVariation> variations = new ArrayList<>();
-
-        @Override
-        public SquareMerchant merchant() {
-            return merchant;
-        }
-
-        @Override
-        public List<SquareLocation> locations() {
-            return List.copyOf(locations);
-        }
-
-        @Override
-        public List<SquareVariation> variations() {
-            return List.copyOf(variations);
-        }
-    }
-
-    @TestConfiguration
-    static class Fakes {
-        @Bean
-        @Primary
-        FakeSquare fakeSquare() {
-            return new FakeSquare();
-        }
-    }
 
     @Autowired
     private FakeSquare square;
@@ -84,9 +48,7 @@ class SquareCatalogSyncTest {
     @BeforeEach
     void setUp() {
         squareMerchantId = "ML-" + UUID.randomUUID();
-        square.merchant = new SquareMerchant(squareMerchantId, "Zmarket23");
-        square.locations.clear();
-        square.variations.clear();
+        square.reset(squareMerchantId);
     }
 
     @Test

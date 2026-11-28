@@ -1,8 +1,14 @@
 package com.shelflife.square;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -69,6 +75,76 @@ public class SquareClient implements SquareApi {
         throw new SquareApiException("Square catalog has more than " + MAX_PAGES + " pages; stopped paging");
     }
 
+    /** Square accepts at most 10 location ids per order search. */
+    static final int LOCATIONS_PER_SEARCH = 10;
+
+    @Override
+    public List<SquareOrder> completedOrders(Collection<String> squareLocationIds, Instant closedFrom) {
+        List<String> ids = List.copyOf(squareLocationIds);
+        List<SquareOrder> result = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += LOCATIONS_PER_SEARCH) {
+            List<String> chunk = ids.subList(from, Math.min(ids.size(), from + LOCATIONS_PER_SEARCH));
+            searchOrders(chunk, closedFrom, result);
+        }
+        result.sort((a, b) -> a.closedAt().compareTo(b.closedAt()));
+        return result;
+    }
+
+    private void searchOrders(List<String> locationIds, Instant closedFrom, List<SquareOrder> into) {
+        String cursor = null;
+        for (int page = 0; page < MAX_PAGES; page++) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("location_ids", locationIds);
+            body.put("limit", 500);
+            body.put("query", Map.of(
+                    "filter", Map.of(
+                            "state_filter", Map.of("states", List.of("COMPLETED")),
+                            "date_time_filter", Map.of("closed_at", Map.of("start_at", closedFrom.toString()))),
+                    "sort", Map.of("sort_field", "CLOSED_AT", "sort_order", "ASC")));
+            if (cursor != null) {
+                body.put("cursor", cursor);
+            }
+            JsonNode response = post("/v2/orders/search", body);
+            for (JsonNode order : response.path("orders")) {
+                SquareOrder parsed = order(order);
+                if (parsed != null) {
+                    into.add(parsed);
+                }
+            }
+            cursor = text(response, "cursor");
+            if (cursor == null) {
+                return;
+            }
+        }
+        throw new SquareApiException("Square order search has more than " + MAX_PAGES + " pages; stopped paging");
+    }
+
+    private static SquareOrder order(JsonNode order) {
+        String id = text(order, "id");
+        String closedAt = text(order, "closed_at");
+        if (id == null || closedAt == null) {
+            return null;
+        }
+        Instant closed;
+        try {
+            closed = Instant.parse(closedAt);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+        List<SquareLineItem> lines = new ArrayList<>();
+        for (JsonNode line : order.path("line_items")) {
+            String quantity = text(line, "quantity");
+            BigDecimal amount;
+            try {
+                amount = quantity == null ? BigDecimal.ZERO : new BigDecimal(quantity);
+            } catch (NumberFormatException e) {
+                amount = BigDecimal.ZERO;
+            }
+            lines.add(new SquareLineItem(text(line, "catalog_object_id"), amount));
+        }
+        return new SquareOrder(id, text(order, "location_id"), closed, List.copyOf(lines));
+    }
+
     private static void addVariations(JsonNode object, List<SquareVariation> into) {
         if (!"ITEM".equals(text(object, "type")) || object.path("is_deleted").asBoolean(false)) {
             return;
@@ -87,6 +163,28 @@ public class SquareClient implements SquareApi {
         }
     }
 
+    private JsonNode post(String path, Object body) {
+        try {
+            JsonNode response = http.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
+                    .retrieve().body(JsonNode.class);
+            if (response == null) {
+                throw new SquareApiException("Square returned an empty response for " + path);
+            }
+            return response;
+        } catch (RestClientResponseException e) {
+            throw failed(path, e);
+        } catch (ResourceAccessException e) {
+            throw new SquareApiException("Could not reach Square for " + path, e);
+        }
+    }
+
+    private static SquareApiException failed(String path, RestClientResponseException e) {
+        int status = e.getStatusCode().value();
+        String hint = status == 401 ? " (check SQUARE_ACCESS_TOKEN and SQUARE_ENVIRONMENT)"
+                : status == 403 ? " (the token may lack the needed permission)" : "";
+        return new SquareApiException("Square call " + path + " failed with HTTP " + status + hint, e);
+    }
+
     private JsonNode get(String path, Object... uriVariables) {
         try {
             JsonNode body = http.get().uri(path, uriVariables).retrieve().body(JsonNode.class);
@@ -95,9 +193,7 @@ public class SquareClient implements SquareApi {
             }
             return body;
         } catch (RestClientResponseException e) {
-            int status = e.getStatusCode().value();
-            String hint = status == 401 ? " (check SQUARE_ACCESS_TOKEN and SQUARE_ENVIRONMENT)" : "";
-            throw new SquareApiException("Square call " + path + " failed with HTTP " + status + hint, e);
+            throw failed(path, e);
         } catch (ResourceAccessException e) {
             throw new SquareApiException("Could not reach Square for " + path, e);
         }
