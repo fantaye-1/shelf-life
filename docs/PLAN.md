@@ -167,6 +167,8 @@ Rules:
 - [x] **M5: Local run.** Dockerfiles and docker-compose (api + db + web); one command to start everything.
   - [x] API image (Maven wrapper build, JRE runtime, non-root user), web image (Angular build served by nginx, which forwards `/api` to the API so the browser uses one address and Angular routes fall back to `index.html`), `docker-compose.yml` with PostgreSQL 16 (health check, `db-data` volume), the web port bound to this computer only until sign-in (M8), and a CI job that builds and starts the stack and checks the web app and its `/api` proxy answer.
 - [ ] **M6: Square connect.** OAuth flow, encrypted tokens, catalog import, catalog webhooks, all against the **sandbox**, with a mocked client in tests.
+  - [x] Slice 1 (single store, for Zmarket23): the store's own access token from the environment (`SQUARE_ACCESS_TOKEN`, sandbox or production, never stored or logged), a read-only Square client (merchant, locations, every catalog page), and a sync at startup and every 30 minutes that adds or updates the merchant, active locations and item variations by their Square ids, never deletes, skips archived new items and drops invalid UPCs. Client tests against a mock server; sync tests against a fake Square and real Postgres.
+  - [ ] Slice 2: OAuth "Connect Square" for other stores, tokens encrypted per merchant, catalog webhooks.
 - [ ] **M7: Sales to batches.** Order webhooks, FIFO batch decrease, idempotent processing.
 - [ ] **M8: Hardening.** App login, roles (owner/staff), rate limits, audit log, tenant-isolation tests.
 - [ ] **M9: Billing (code only).** Plans, trial, subscription status; the provider account is set up by Abrham.
