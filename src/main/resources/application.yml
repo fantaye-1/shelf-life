@@ -46,3 +46,5 @@ shelflife:
     api-version: "2025-01-23"
     # When to copy locations and items from Square again (UTC, Spring cron with seconds). It also runs at startup.
     sync-cron: "0 */30 * * * *"
+    # When to take new Square sales off batches (UTC, Spring cron with seconds).
+    sales-cron: "30 */5 * * * *"

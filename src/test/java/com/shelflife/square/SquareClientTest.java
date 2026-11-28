@@ -2,14 +2,21 @@ package com.shelflife.square;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.shelflife.square.SquareApi.SquareLineItem;
 import com.shelflife.square.SquareApi.SquareLocation;
+import com.shelflife.square.SquareApi.SquareOrder;
 import com.shelflife.square.SquareApi.SquareVariation;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -82,6 +89,42 @@ class SquareClientTest {
         assertThat(client.variations()).containsExactly(
                 new SquareVariation("V1", "Kolo", "Almi 1/2 KG", "K-05", "036000291452", false),
                 new SquareVariation("V3", "Old tea", "Regular", null, null, true));
+        server.verify();
+    }
+
+    @Test
+    void searchesCompletedOrdersSinceATimeAcrossPages() {
+        server.expect(requestTo(SANDBOX + "/v2/orders/search"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.location_ids[0]").value("L1"))
+                .andExpect(jsonPath("$.query.filter.state_filter.states[0]").value("COMPLETED"))
+                .andExpect(jsonPath("$.query.filter.date_time_filter.closed_at.start_at").value("2026-11-28T15:00:00Z"))
+                .andExpect(jsonPath("$.cursor").doesNotExist())
+                .andRespond(json("""
+                        {"orders": [
+                          {"id": "O1", "location_id": "L1", "closed_at": "2026-11-28T15:05:00Z", "line_items": [
+                            {"catalog_object_id": "V1", "quantity": "2"},
+                            {"name": "Custom amount", "quantity": "1"}
+                          ]}
+                        ], "cursor": "next"}"""));
+        server.expect(requestTo(SANDBOX + "/v2/orders/search"))
+                .andExpect(jsonPath("$.cursor").value("next"))
+                .andRespond(json("""
+                        {"orders": [
+                          {"id": "O2", "location_id": "L1", "closed_at": "2026-11-28T15:10:00Z", "line_items": [
+                            {"catalog_object_id": "V2", "quantity": "0.75"}
+                          ]}
+                        ]}"""));
+
+        List<SquareOrder> orders = client.completedOrders(List.of("L1"), Instant.parse("2026-11-28T15:00:00Z"));
+
+        assertThat(orders).containsExactly(
+                new SquareOrder("O1", "L1", Instant.parse("2026-11-28T15:05:00Z"), List.of(
+                        new SquareLineItem("V1", new BigDecimal("2")),
+                        new SquareLineItem(null, new BigDecimal("1")))),
+                new SquareOrder("O2", "L1", Instant.parse("2026-11-28T15:10:00Z"), List.of(
+                        new SquareLineItem("V2", new BigDecimal("0.75")))));
         server.verify();
     }
 

@@ -10,7 +10,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
- * Syncs from Square once the app has started and then on a timer (every 30 minutes by default).
+ * Syncs the catalog from Square once the app has started and then every 30 minutes, and takes new
+ * Square sales off batches every 5 minutes.
  * Does nothing until SQUARE_ACCESS_TOKEN is set. Turned off with
  * {@code shelflife.square.schedule-enabled=false}, which the test build does so tests drive the
  * sync directly.
@@ -23,10 +24,12 @@ public class SquareSyncScheduler {
     private static final Logger log = LoggerFactory.getLogger(SquareSyncScheduler.class);
 
     private final SquareCatalogSync sync;
+    private final SquareSalesSync sales;
     private final SquareProperties properties;
 
-    public SquareSyncScheduler(SquareCatalogSync sync, SquareProperties properties) {
+    public SquareSyncScheduler(SquareCatalogSync sync, SquareSalesSync sales, SquareProperties properties) {
         this.sync = sync;
+        this.sales = sales;
         this.properties = properties;
     }
 
@@ -38,6 +41,7 @@ public class SquareSyncScheduler {
         }
         log.info("Square sync is on ({} environment)", properties.environment());
         run();
+        runSales();
     }
 
     @Scheduled(cron = "${shelflife.square.sync-cron:0 */30 * * * *}", zone = "UTC")
@@ -51,6 +55,21 @@ public class SquareSyncScheduler {
             log.warn("Square sync failed: {}", e.getMessage());
         } catch (RuntimeException e) {
             log.error("Square sync failed", e);
+        }
+    }
+
+    /** Takes new Square sales off batches, every 5 minutes by default. */
+    @Scheduled(cron = "${shelflife.square.sales-cron:30 */5 * * * *}", zone = "UTC")
+    void runSales() {
+        if (!properties.isConfigured()) {
+            return;
+        }
+        try {
+            sales.sync();
+        } catch (SquareApiException e) {
+            log.warn("Square sales sync failed: {}", e.getMessage());
+        } catch (RuntimeException e) {
+            log.error("Square sales sync failed", e);
         }
     }
 }
