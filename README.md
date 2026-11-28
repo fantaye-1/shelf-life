@@ -19,6 +19,25 @@ Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port). T
 
 The app is only reachable from this computer: there is no sign-in until M8, so don't publish the port to a network.
 
+## Connect your Square store
+
+ShelfLife can copy your store's locations and items from Square, so you don't type them in. This uses your own store's access token (single-store setup; the "Connect Square" button for other stores comes later).
+
+1. Sign in at [developer.squareup.com](https://developer.squareup.com/apps) with your Square login and open your app.
+2. On the **Credentials** page, copy the access token. Start with **Sandbox** (Square's test data); switch to **Production** when you're ready to use your real store.
+3. Put it in `.env` (never commit this file):
+   ```sh
+   SQUARE_ACCESS_TOKEN=...your token...
+   SQUARE_ENVIRONMENT=sandbox      # or production, matching the token
+   ```
+4. Restart: `docker compose up --build`. ShelfLife syncs at startup and then every 30 minutes. It only reads from Square; it never changes anything there.
+5. Find your store id in the log and paste it into the web app's **Settings**:
+   ```sh
+   docker compose logs api | grep "Square sync done"
+   ```
+
+Items are matched by their Square ids, so later syncs update names, SKUs and barcodes instead of adding duplicates. Nothing is deleted: an item removed or archived in Square stays in ShelfLife for the batches that use it. A Square UPC that isn't a valid barcode is left out.
+
 ## Build and run for development
 
 You need **Java 17** or newer and **Docker** (the tests start a throwaway PostgreSQL with Testcontainers). Maven is downloaded automatically by the Maven wrapper.

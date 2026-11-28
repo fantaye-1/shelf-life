@@ -89,6 +89,8 @@
                     <systemPropertyVariables>
                         <!-- Tests run the digest job directly; no background timer firing mid-test. -->
                         <shelflife.digest.schedule-enabled>false</shelflife.digest.schedule-enabled>
+                        <!-- Tests run the Square sync directly; no startup or timer sync. -->
+                        <shelflife.square.schedule-enabled>false</shelflife.square.schedule-enabled>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

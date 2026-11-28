@@ -37,3 +37,12 @@ shelflife:
     within-days: 7
     # When the job checks for due stores (UTC, Spring cron with seconds): a few minutes past every hour.
     cron: "0 5 * * * *"
+  square:
+    # The store's own access token from the Square Developer Console. Blank means Square sync is off.
+    # Read from the environment only; never commit it.
+    access-token: ${SQUARE_ACCESS_TOKEN:}
+    # "sandbox" (Square's test data) or "production" (the real store).
+    environment: ${SQUARE_ENVIRONMENT:sandbox}
+    api-version: "2025-01-23"
+    # When to copy locations and items from Square again (UTC, Spring cron with seconds). It also runs at startup.
+    sync-cron: "0 */30 * * * *"

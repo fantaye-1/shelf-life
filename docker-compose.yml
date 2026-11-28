@@ -27,6 +27,8 @@ services:
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       MAIL_PROVIDER: ${MAIL_PROVIDER:-log}
       DIGEST_SEND_HOUR: ${DIGEST_SEND_HOUR:-7}
+      SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
+      SQUARE_ENVIRONMENT: ${SQUARE_ENVIRONMENT:-sandbox}
     depends_on:
       db:
         condition: service_healthy

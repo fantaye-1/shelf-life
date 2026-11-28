@@ -1,0 +1,103 @@
+package com.shelflife.square;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import com.shelflife.square.SquareApi.SquareLocation;
+import com.shelflife.square.SquareApi.SquareVariation;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+class SquareClientTest {
+
+    private static final String SANDBOX = "https://connect.squareupsandbox.com";
+
+    private MockRestServiceServer server;
+    private SquareClient client;
+
+    @BeforeEach
+    void setUp() {
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        client = new SquareClient(builder, new SquareProperties("test-token", "sandbox", "2025-01-23"));
+    }
+
+    @Test
+    void readsTheMerchantWithTokenAndVersionHeaders() {
+        server.expect(requestTo(SANDBOX + "/v2/merchants/me"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andExpect(header("Square-Version", "2025-01-23"))
+                .andRespond(json("""
+                        {"merchant": {"id": "ML123", "business_name": "Zmarket23"}}"""));
+
+        assertThat(client.merchant()).isEqualTo(new SquareApi.SquareMerchant("ML123", "Zmarket23"));
+        server.verify();
+    }
+
+    @Test
+    void readsLocationsAndWhetherEachIsActive() {
+        server.expect(requestTo(SANDBOX + "/v2/locations"))
+                .andRespond(json("""
+                        {"locations": [
+                          {"id": "L1", "name": "Catalpa", "timezone": "America/New_York", "status": "ACTIVE"},
+                          {"id": "L2", "name": "Old kiosk", "timezone": "America/New_York", "status": "INACTIVE"}
+                        ]}"""));
+
+        assertThat(client.locations()).containsExactly(
+                new SquareLocation("L1", "Catalpa", "America/New_York", true),
+                new SquareLocation("L2", "Old kiosk", "America/New_York", false));
+    }
+
+    @Test
+    void followsCatalogPagesAndSkipsDeletedObjects() {
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM"))
+                .andRespond(json("""
+                        {"objects": [
+                          {"type": "ITEM", "id": "I1", "item_data": {"name": "Kolo", "variations": [
+                            {"id": "V1", "item_variation_data": {"name": "Almi 1/2 KG", "sku": "K-05", "upc": "036000291452"}},
+                            {"id": "V2", "is_deleted": true, "item_variation_data": {"name": "Gone"}}
+                          ]}},
+                          {"type": "ITEM", "id": "I2", "is_deleted": true, "item_data": {"name": "Deleted item",
+                            "variations": [{"id": "V9", "item_variation_data": {"name": "Regular"}}]}}
+                        ], "cursor": "page2"}"""));
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM&cursor=page2"))
+                .andRespond(json("""
+                        {"objects": [
+                          {"type": "ITEM", "id": "I3", "item_data": {"name": "Old tea", "is_archived": true, "variations": [
+                            {"id": "V3", "item_variation_data": {"name": "Regular"}}
+                          ]}}
+                        ]}"""));
+
+        assertThat(client.variations()).containsExactly(
+                new SquareVariation("V1", "Kolo", "Almi 1/2 KG", "K-05", "036000291452", false),
+                new SquareVariation("V3", "Old tea", "Regular", null, null, true));
+        server.verify();
+    }
+
+    @Test
+    void aRejectedTokenBecomesAClearErrorWithoutTheToken() {
+        server.expect(requestTo(SANDBOX + "/v2/merchants/me"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        assertThatThrownBy(() -> client.merchant())
+                .isInstanceOf(SquareApiException.class)
+                .hasMessageContaining("HTTP 401")
+                .hasMessageContaining("SQUARE_ACCESS_TOKEN")
+                .hasMessageNotContaining("test-token");
+    }
+
+    private static org.springframework.test.web.client.ResponseCreator json(String body) {
+        return withSuccess(body, MediaType.APPLICATION_JSON);
+    }
+}
