@@ -1,0 +1,11 @@
+# Only the Maven project goes into the API image.
+.git
+.github
+.idea
+.vscode
+target
+web
+docs
+.env
+*.env.local
+*.log
