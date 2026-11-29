@@ -37,11 +37,33 @@ public interface SquareApi {
             boolean itemArchived) {
     }
 
-    /** A completed sale. Line items without a catalog variation (custom amounts) have a null id. */
-    record SquareOrder(String id, String locationId, Instant closedAt, List<SquareLineItem> lineItems) {
+    /**
+     * A completed order. Line items without a catalog variation (custom amounts) have a null id.
+     * {@code returns} lists items a customer brought back; Square puts a return (refund or exchange)
+     * on a new order of its own.
+     */
+    record SquareOrder(String id, String locationId, Instant closedAt, List<SquareLineItem> lineItems,
+            List<SquareReturnLine> returns) {
+
+        /** An order with sales only. */
+        SquareOrder(String id, String locationId, Instant closedAt, List<SquareLineItem> lineItems) {
+            this(id, locationId, closedAt, lineItems, List.of());
+        }
     }
 
-    /** Quantity is a decimal: items sold by weight can have fractions. */
-    record SquareLineItem(String variationId, BigDecimal quantity) {
+    /**
+     * One sold line. {@code uid} identifies the line within its order, so a later return can point
+     * back at it. Quantity is a decimal: items sold by weight can have fractions.
+     */
+    record SquareLineItem(String uid, String variationId, BigDecimal quantity) {
+
+        /** A line without a uid; a return can't point back at it. */
+        SquareLineItem(String variationId, BigDecimal quantity) {
+            this(null, variationId, quantity);
+        }
+    }
+
+    /** One returned line: which order and line it was sold on, and how much came back. */
+    record SquareReturnLine(String sourceOrderId, String sourceLineUid, String variationId, BigDecimal quantity) {
     }
 }

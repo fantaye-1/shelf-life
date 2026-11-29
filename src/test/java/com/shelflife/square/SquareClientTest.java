@@ -13,6 +13,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.shelflife.square.SquareApi.SquareLineItem;
 import com.shelflife.square.SquareApi.SquareLocation;
 import com.shelflife.square.SquareApi.SquareOrder;
+import com.shelflife.square.SquareApi.SquareReturnLine;
 import com.shelflife.square.SquareApi.SquareVariation;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -125,6 +126,33 @@ class SquareClientTest {
                         new SquareLineItem(null, new BigDecimal("1")))),
                 new SquareOrder("O2", "L1", Instant.parse("2026-11-28T15:10:00Z"), List.of(
                         new SquareLineItem("V2", new BigDecimal("0.75")))));
+        server.verify();
+    }
+
+    @Test
+    void readsLineUidsAndReturnedLinesWithTheSaleTheyCameFrom() {
+        server.expect(requestTo(SANDBOX + "/v2/orders/search"))
+                .andRespond(json("""
+                        {"orders": [
+                          {"id": "O1", "location_id": "L1", "closed_at": "2026-11-28T15:05:00Z", "line_items": [
+                            {"uid": "u1", "catalog_object_id": "V1", "quantity": "3"}
+                          ]},
+                          {"id": "R1", "location_id": "L1", "closed_at": "2026-11-28T16:00:00Z", "returns": [
+                            {"source_order_id": "O1", "return_line_items": [
+                              {"uid": "r1", "source_line_item_uid": "u1", "catalog_object_id": "V1", "quantity": "2"},
+                              {"uid": "r2", "name": "Custom amount", "quantity": "1"}
+                            ]}
+                          ]}
+                        ]}"""));
+
+        List<SquareOrder> orders = client.completedOrders(List.of("L1"), Instant.parse("2026-11-28T15:00:00Z"));
+
+        assertThat(orders).containsExactly(
+                new SquareOrder("O1", "L1", Instant.parse("2026-11-28T15:05:00Z"), List.of(
+                        new SquareLineItem("u1", "V1", new BigDecimal("3")))),
+                new SquareOrder("R1", "L1", Instant.parse("2026-11-28T16:00:00Z"), List.of(), List.of(
+                        new SquareReturnLine("O1", "u1", "V1", new BigDecimal("2")),
+                        new SquareReturnLine("O1", null, null, new BigDecimal("1")))));
         server.verify();
     }
 

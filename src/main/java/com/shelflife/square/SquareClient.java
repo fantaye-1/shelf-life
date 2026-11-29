@@ -133,16 +133,27 @@ public class SquareClient implements SquareApi {
         }
         List<SquareLineItem> lines = new ArrayList<>();
         for (JsonNode line : order.path("line_items")) {
-            String quantity = text(line, "quantity");
-            BigDecimal amount;
-            try {
-                amount = quantity == null ? BigDecimal.ZERO : new BigDecimal(quantity);
-            } catch (NumberFormatException e) {
-                amount = BigDecimal.ZERO;
-            }
-            lines.add(new SquareLineItem(text(line, "catalog_object_id"), amount));
+            lines.add(new SquareLineItem(text(line, "uid"), text(line, "catalog_object_id"), quantity(line)));
         }
-        return new SquareOrder(id, text(order, "location_id"), closed, List.copyOf(lines));
+        List<SquareReturnLine> returns = new ArrayList<>();
+        for (JsonNode orderReturn : order.path("returns")) {
+            String sourceOrderId = text(orderReturn, "source_order_id");
+            for (JsonNode line : orderReturn.path("return_line_items")) {
+                returns.add(new SquareReturnLine(sourceOrderId, text(line, "source_line_item_uid"),
+                        text(line, "catalog_object_id"), quantity(line)));
+            }
+        }
+        return new SquareOrder(id, text(order, "location_id"), closed, List.copyOf(lines), List.copyOf(returns));
+    }
+
+    /** A line's quantity; zero when missing or unreadable, which the sync skips. */
+    private static BigDecimal quantity(JsonNode line) {
+        String quantity = text(line, "quantity");
+        try {
+            return quantity == null ? BigDecimal.ZERO : new BigDecimal(quantity);
+        } catch (NumberFormatException e) {
+            return BigDecimal.ZERO;
+        }
     }
 
     private static void addVariations(JsonNode object, List<SquareVariation> into) {

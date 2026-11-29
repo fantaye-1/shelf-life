@@ -36,7 +36,7 @@ ShelfLife can copy your store's locations and items from Square, so you don't ty
    docker compose logs api | grep "Square sync done"
    ```
 
-**Sales take from batches.** Every 5 minutes ShelfLife reads new completed sales from Square and takes the units off that item's batches at that store, soonest expiry first; a batch whose last unit sells closes as sold out. Counting starts the first time it runs, so earlier sales never touch batches. Each Square order counts once. Items with no batch logged are fine (not every item needs batches). Sales by weight (fractional quantities) and refunds aren't applied yet.
+**Sales take from batches.** Every 5 minutes ShelfLife reads new completed sales from Square and takes the units off that item's batches at that store, soonest expiry first; a batch whose last unit sells closes as sold out. Counting starts the first time it runs, so earlier sales never touch batches. Each Square order counts once. Items with no batch logged are fine (not every item needs batches). When a customer returns an item (an itemized refund or exchange in Square), the units go back on the batches that sale took them from, reopening a sold-out batch; a batch thrown away since takes nothing back, and returns of sales made before counting started change nothing. Sales by weight (fractional quantities) aren't applied yet.
 
 Items are matched by their Square ids, so later syncs update names, SKUs and barcodes instead of adding duplicates. Nothing is deleted: an item removed or archived in Square stays in ShelfLife for the batches that use it. A Square UPC that isn't a valid barcode is left out.
 
