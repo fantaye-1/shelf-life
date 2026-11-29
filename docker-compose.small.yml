@@ -1,0 +1,18 @@
+# Settings for a small server (about 1 GB of memory, such as a free cloud VM).
+# Uses the images published by the Images workflow instead of building them here:
+#   docker compose -f docker-compose.yml -f docker-compose.small.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.small.yml up -d --no-build
+# Add a swap file on the server as a cushion (see docs/small-server.md).
+
+services:
+  db:
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20", "-c", "work_mem=2MB"]
+
+  api:
+    image: ghcr.io/fantaye-1/shelf-life-api:latest
+    environment:
+      # Caps the JVM so the database and web app keep their share of memory.
+      JAVA_TOOL_OPTIONS: "-Xmx300m -XX:MaxMetaspaceSize=128m -Xss512k -XX:+UseSerialGC"
+
+  web:
+    image: ghcr.io/fantaye-1/shelf-life-web:latest
