@@ -120,6 +120,38 @@ class BatchTest {
     }
 
     @Test
+    void aReturnPutsUnitsBackAndReopensASoldOutBatch() {
+        Batch b = batch(3, null);
+        b.markSoldOut();
+        b.recordReturn(2);
+        assertThat(b.getQuantityRemaining()).isEqualTo(2);
+        assertThat(b.getStatus()).isEqualTo(BatchStatus.ACTIVE);
+    }
+
+    @Test
+    void aReturnKeepsAMarkedDownBatchMarkedDown() {
+        Batch b = batch(5, null);
+        b.markDown();
+        b.recordSale(2);
+        b.recordReturn(1);
+        assertThat(b.getQuantityRemaining()).isEqualTo(4);
+        assertThat(b.getStatus()).isEqualTo(BatchStatus.MARKED_DOWN);
+    }
+
+    @Test
+    void aBatchNeverTakesBackMoreThanLeftItOrAnythingOnceWasted() {
+        Batch b = batch(4, null);
+        b.recordSale(1);
+        assertThatThrownBy(() -> b.recordReturn(2))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Only 1 taken from this batch");
+        assertThatThrownBy(() -> b.recordReturn(0)).isInstanceOf(IllegalArgumentException.class);
+        b.recordWaste(3, NOW);
+        assertThatThrownBy(() -> b.recordReturn(1)).isInstanceOf(IllegalStateException.class);
+        assertThat(b.getQuantityRemaining()).isZero();
+    }
+
+    @Test
     void openBatchExpiryCanBeCorrected() {
         Batch b = batch(2, null);
         b.correctExpiry(DEC_1.plusDays(5));

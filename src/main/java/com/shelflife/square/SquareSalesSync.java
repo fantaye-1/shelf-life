@@ -7,6 +7,7 @@ import com.shelflife.inventory.BatchRepository;
 import com.shelflife.inventory.BatchStatus;
 import com.shelflife.square.SquareApi.SquareLineItem;
 import com.shelflife.square.SquareApi.SquareOrder;
+import com.shelflife.square.SquareApi.SquareReturnLine;
 import com.shelflife.store.Location;
 import com.shelflife.store.LocationRepository;
 import com.shelflife.store.Merchant;
@@ -31,7 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
  * order is applied at most once, even though every run re-reads a few minutes of overlap.
  *
  * <p>Units nobody logged a batch for are simply not tracked: not every item needs batches. Items
- * sold by weight (fractional quantities) and refunds are not applied yet.
+ * sold by weight (fractional quantities) are not applied yet.
+ *
+ * <p>Each sale line remembers which batches it took units from. When a customer returns that line,
+ * the units go back on those same batches (soonest expiry first, so returned units get checked
+ * early), never more than the sale took from each. A sold-out batch reopens; a batch thrown away
+ * since takes nothing back. Returns of sales ShelfLife never applied (made before counting started,
+ * or of items without batches) change nothing.
  */
 @Service
 public class SquareSalesSync {
@@ -65,12 +72,28 @@ public class SquareSalesSync {
     /**
      * What one run did. {@code unitsApplied} came off batches; {@code unitsUntracked} sold with no
      * open batch left; {@code linesSkipped} couldn't be matched (an item not in ShelfLife, a custom
-     * amount, or a fractional quantity such as a sale by weight).
+     * amount, or a fractional quantity such as a sale by weight). {@code unitsReturned} went back on
+     * batches; {@code returnsUntracked} came back but had no batch to go back to.
      */
     public record Result(int ordersApplied, int unitsApplied, int unitsUntracked, int linesSkipped,
-            int batchesSoldOut) {
+            int batchesSoldOut, int unitsReturned, int returnsUntracked) {
 
-        static final Result NOTHING = new Result(0, 0, 0, 0, 0);
+        static final Result NOTHING = new Result(0, 0, 0, 0, 0, 0, 0);
+    }
+
+    /** Running totals for one run. */
+    private static final class Tally {
+        int orders;
+        int applied;
+        int untracked;
+        int skipped;
+        int soldOut;
+        int returned;
+        int returnsUntracked;
+
+        Result result() {
+            return new Result(orders, applied, untracked, skipped, soldOut, returned, returnsUntracked);
+        }
     }
 
     @Transactional
@@ -102,52 +125,115 @@ public class SquareSalesSync {
         Instant from = merchant.getSalesSyncedUntil().minus(OVERLAP);
         List<SquareOrder> orders = square.completedOrders(bySquareId.keySet(), from);
 
-        int ordersApplied = 0;
-        int applied = 0;
-        int untracked = 0;
-        int skipped = 0;
-        int soldOut = 0;
+        Tally tally = new Tally();
         for (SquareOrder order : orders) {
             Location location = bySquareId.get(order.locationId());
             if (location == null || !claim(merchantId, order, now)) {
                 continue;
             }
-            ordersApplied++;
+            tally.orders++;
             for (SquareLineItem line : order.lineItems()) {
-                Integer units = wholeUnits(line.quantity());
-                Item item = line.variationId() == null ? null
-                        : items.findByMerchantIdAndSquareVariationId(merchantId, line.variationId()).orElse(null);
-                if (units == null || item == null) {
-                    skipped++;
-                    continue;
-                }
-                int left = units;
-                for (Batch batch : batches.findAllByMerchantIdAndItemIdAndLocationIdAndStatusInOrderByExpiresOnAscCreatedAtAsc(
-                        merchantId, item.getId(), location.getId(), OPEN)) {
-                    if (left == 0) {
-                        break;
-                    }
-                    int take = Math.min(left, batch.getQuantityRemaining());
-                    batch.recordSale(take);
-                    left -= take;
-                    applied += take;
-                    if (batch.getStatus() == BatchStatus.SOLD_OUT) {
-                        soldOut++;
-                    }
-                }
-                untracked += left;
+                applySale(merchantId, location, order.id(), line, tally);
+            }
+            for (SquareReturnLine line : order.returns()) {
+                applyReturn(merchantId, line, tally);
             }
         }
         // The next run re-reads from OVERLAP before now, so an order Square indexes a little late is still
         // seen, and the applied-orders table keeps it from counting twice.
         merchant.advanceSalesSyncedUntil(now);
 
-        Result result = new Result(ordersApplied, applied, untracked, skipped, soldOut);
-        if (ordersApplied > 0) {
+        Result result = tally.result();
+        if (result.ordersApplied() > 0) {
             log.info("Square sales sync: {} orders, {} units off batches ({} batches sold out), {} units without a "
-                    + "batch, {} lines skipped", ordersApplied, applied, soldOut, untracked, skipped);
+                    + "batch, {} lines skipped, {} returned units back on batches, {} returned units without a batch",
+                    result.ordersApplied(), result.unitsApplied(), result.batchesSoldOut(), result.unitsUntracked(),
+                    result.linesSkipped(), result.unitsReturned(), result.returnsUntracked());
         }
         return result;
+    }
+
+    private void applySale(UUID merchantId, Location location, String orderId, SquareLineItem line, Tally tally) {
+        Integer units = wholeUnits(line.quantity());
+        Item item = line.variationId() == null ? null
+                : items.findByMerchantIdAndSquareVariationId(merchantId, line.variationId()).orElse(null);
+        if (units == null || item == null) {
+            tally.skipped++;
+            return;
+        }
+        int left = units;
+        for (Batch batch : batches.findAllByMerchantIdAndItemIdAndLocationIdAndStatusInOrderByExpiresOnAscCreatedAtAsc(
+                merchantId, item.getId(), location.getId(), OPEN)) {
+            if (left == 0) {
+                break;
+            }
+            int take = Math.min(left, batch.getQuantityRemaining());
+            batch.recordSale(take);
+            left -= take;
+            tally.applied += take;
+            if (batch.getStatus() == BatchStatus.SOLD_OUT) {
+                tally.soldOut++;
+            }
+            if (line.uid() != null) {
+                // Remember where these units came from, so a return can put them back.
+                jdbc.update("""
+                        insert into square_sale_allocation
+                            (merchant_id, square_order_id, square_line_uid, batch_id, quantity)
+                        values (?, ?, ?, ?, ?)
+                        on conflict (merchant_id, square_order_id, square_line_uid, batch_id)
+                        do update set quantity = square_sale_allocation.quantity + excluded.quantity""",
+                        merchantId, orderId, line.uid(), batch.getId(), take);
+            }
+        }
+        tally.untracked += left;
+    }
+
+    /** One batch a sale line took units from, and how many of them can still come back. */
+    private record Allocation(UUID batchId, int returnable) {
+    }
+
+    private void applyReturn(UUID merchantId, SquareReturnLine line, Tally tally) {
+        Integer units = wholeUnits(line.quantity());
+        if (units == null) {
+            tally.skipped++;
+            return;
+        }
+        if (line.sourceOrderId() == null || line.sourceLineUid() == null) {
+            tally.returnsUntracked += units;
+            return;
+        }
+        List<Allocation> allocations = jdbc.query("""
+                select a.batch_id, a.quantity - a.quantity_returned as returnable
+                from square_sale_allocation a
+                join batch b on b.merchant_id = a.merchant_id and b.id = a.batch_id
+                where a.merchant_id = ? and a.square_order_id = ? and a.square_line_uid = ?
+                  and a.quantity > a.quantity_returned
+                order by b.expires_on asc, b.created_at asc""",
+                (rs, row) -> new Allocation(rs.getObject("batch_id", UUID.class), rs.getInt("returnable")),
+                merchantId, line.sourceOrderId(), line.sourceLineUid());
+        int left = units;
+        for (Allocation allocation : allocations) {
+            if (left == 0) {
+                break;
+            }
+            Batch batch = batches.findByMerchantIdAndId(merchantId, allocation.batchId()).orElse(null);
+            if (batch == null || batch.getStatus() == BatchStatus.WASTED) {
+                continue;
+            }
+            int give = Math.min(left, Math.min(allocation.returnable(),
+                    batch.getQuantityReceived() - batch.getQuantityRemaining()));
+            if (give <= 0) {
+                continue;
+            }
+            batch.recordReturn(give);
+            jdbc.update("""
+                    update square_sale_allocation set quantity_returned = quantity_returned + ?
+                    where merchant_id = ? and square_order_id = ? and square_line_uid = ? and batch_id = ?""",
+                    give, merchantId, line.sourceOrderId(), line.sourceLineUid(), allocation.batchId());
+            left -= give;
+            tally.returned += give;
+        }
+        tally.returnsUntracked += left;
     }
 
     /** Records the order as applied; false if an earlier run already applied it. */

@@ -21,7 +21,9 @@ import java.util.UUID;
  *   <li>A new batch is {@link BatchStatus#ACTIVE} with everything still on the shelf.</li>
  *   <li>An open batch (active or marked down) can be marked down, sold from or wasted from.</li>
  *   <li>When the last unit leaves, the batch closes: {@link BatchStatus#SOLD_OUT} if it was sold,
- *       {@link BatchStatus#WASTED} if it was thrown away. Closed batches can't change.</li>
+ *       {@link BatchStatus#WASTED} if it was thrown away. Closed batches can't change, with one
+ *       exception: units a customer returns go back on a batch, which reopens a sold-out batch as
+ *       {@link BatchStatus#ACTIVE}.</li>
  * </ul>
  */
 @Entity
@@ -97,6 +99,26 @@ public class Batch extends BaseEntity {
         take(quantity);
         if (quantityRemaining == 0) {
             status = BatchStatus.SOLD_OUT;
+        }
+    }
+
+    /**
+     * Puts units a customer returned back on this batch. A sold-out batch reopens as active; a
+     * wasted batch was thrown away and takes nothing back. The batch can never hold more than it
+     * was received with.
+     */
+    public void recordReturn(int quantity) {
+        requirePositive(quantity, "quantity");
+        if (status == BatchStatus.WASTED) {
+            throw new IllegalStateException("Batch is " + status + " and can't take returns");
+        }
+        if (quantity > quantityReceived - quantityRemaining) {
+            throw new IllegalArgumentException("Only " + (quantityReceived - quantityRemaining)
+                    + " taken from this batch, can't return " + quantity);
+        }
+        quantityRemaining += quantity;
+        if (status == BatchStatus.SOLD_OUT) {
+            status = BatchStatus.ACTIVE;
         }
     }
 

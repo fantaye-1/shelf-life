@@ -10,6 +10,7 @@ import com.shelflife.inventory.BatchStatus;
 import com.shelflife.square.SquareApi.SquareLineItem;
 import com.shelflife.square.SquareApi.SquareLocation;
 import com.shelflife.square.SquareApi.SquareOrder;
+import com.shelflife.square.SquareApi.SquareReturnLine;
 import com.shelflife.square.SquareApi.SquareVariation;
 import com.shelflife.store.LocationRepository;
 import java.math.BigDecimal;
@@ -132,6 +133,84 @@ class SquareSalesSyncTest {
     }
 
     @Test
+    void aReturnPutsUnitsBackOnTheBatchesTheSaleTookFromSoonestExpiryFirst() {
+        sales.sync();
+        UUID sooner = batch(kolo, store, 3, 3);
+        UUID later = batch(kolo, store, 10, 5);
+        sell("O-sale", "L-catalpa", Instant.now(), line("u1", "V-kolo", "4"));
+        sales.sync();
+        assertThat(status(sooner)).isEqualTo(BatchStatus.SOLD_OUT);
+
+        giveBack("O-ret", "L-catalpa", Instant.now(), returned("O-sale", "u1", "V-kolo", "2"));
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.unitsReturned()).isEqualTo(2);
+        assertThat(result.returnsUntracked()).isZero();
+        assertThat(remaining(sooner)).isEqualTo(2);
+        assertThat(status(sooner)).isEqualTo(BatchStatus.ACTIVE);
+        assertThat(remaining(later)).isEqualTo(4);
+    }
+
+    @Test
+    void aSaleLineNeverGetsBackMoreThanItTook() {
+        sales.sync();
+        UUID batch = batch(milk, store, 5, 5);
+        sell("O-sale", "L-catalpa", Instant.now(), line("u1", "V-milk", "1"));
+        sales.sync();
+
+        giveBack("O-ret1", "L-catalpa", Instant.now(), returned("O-sale", "u1", "V-milk", "3"));
+        SquareSalesSync.Result first = sales.sync();
+        giveBack("O-ret2", "L-catalpa", Instant.now(), returned("O-sale", "u1", "V-milk", "1"));
+        SquareSalesSync.Result second = sales.sync();
+
+        assertThat(first.unitsReturned()).isEqualTo(1);
+        assertThat(first.returnsUntracked()).isEqualTo(2);
+        assertThat(second.unitsReturned()).isZero();
+        assertThat(second.returnsUntracked()).isEqualTo(1);
+        assertThat(remaining(batch)).isEqualTo(5);
+    }
+
+    @Test
+    void aSaleAndItsReturnInTheSameRunCancelOut() {
+        sales.sync();
+        UUID batch = batch(milk, store, 5, 2);
+        Instant now = Instant.now();
+        sell("O-sale", "L-catalpa", now.minusSeconds(60), line("u1", "V-milk", "2"));
+        giveBack("O-ret", "L-catalpa", now, returned("O-sale", "u1", "V-milk", "2"));
+
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.unitsApplied()).isEqualTo(2);
+        assertThat(result.unitsReturned()).isEqualTo(2);
+        assertThat(remaining(batch)).isEqualTo(2);
+        assertThat(status(batch)).isEqualTo(BatchStatus.ACTIVE);
+    }
+
+    @Test
+    void returnsOfUnknownSalesOrOfWastedBatchesChangeNothing() {
+        sales.sync();
+        UUID batch = batch(kolo, store, 5, 3);
+        sell("O-sale", "L-catalpa", Instant.now(), line("u1", "V-kolo", "2"));
+        sales.sync();
+        Batch wasted = batches.findByMerchantIdAndId(merchantId, batch).orElseThrow();
+        wasted.recordWaste(1, Instant.now());
+        batches.save(wasted);
+
+        giveBack("O-ret", "L-catalpa", Instant.now(),
+                returned("O-sale", "u1", "V-kolo", "1"),
+                returned("O-before-counting", "u9", "V-kolo", "1"),
+                returned(null, null, null, "1"),
+                returned("O-sale", "u1", "V-kolo", "0.5"));
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.unitsReturned()).isZero();
+        assertThat(result.returnsUntracked()).isEqualTo(3);
+        assertThat(result.linesSkipped()).isEqualTo(1);
+        assertThat(remaining(batch)).isZero();
+        assertThat(status(batch)).isEqualTo(BatchStatus.WASTED);
+    }
+
+    @Test
     void onlyWholePositiveQuantitiesCount() {
         assertThat(SquareSalesSync.wholeUnits(new BigDecimal("2.000"))).isEqualTo(2);
         assertThat(SquareSalesSync.wholeUnits(new BigDecimal("0.5"))).isNull();
@@ -151,6 +230,22 @@ class SquareSalesSyncTest {
 
     private static SquareLineItem line(String variationId, String quantity) {
         return new SquareLineItem(variationId, new BigDecimal(quantity));
+    }
+
+    private static SquareLineItem line(String uid, String variationId, String quantity) {
+        return new SquareLineItem(uid, variationId, new BigDecimal(quantity));
+    }
+
+    /** A return order, as Square makes one for a refund or exchange. */
+    private void giveBack(String orderId, String squareLocationId, Instant closedAt, SquareReturnLine... lines) {
+        square.orders.add(new SquareOrder(orderId + "-" + merchantId, squareLocationId, closedAt, List.of(),
+                List.of(lines)));
+    }
+
+    /** A returned line of an order made with {@link #sell}. */
+    private SquareReturnLine returned(String saleOrderId, String lineUid, String variationId, String quantity) {
+        return new SquareReturnLine(saleOrderId == null ? null : saleOrderId + "-" + merchantId, lineUid,
+                variationId, new BigDecimal(quantity));
     }
 
     private int remaining(UUID batch) {
