@@ -39,6 +39,10 @@ management:
     health:
       # Don't reveal component details to anonymous callers.
       show-details: never
+  health:
+    mail:
+      # The app is healthy even when the mail server is unreachable or not set up; the digest retries.
+      enabled: false
 
 shelflife:
   mail:
