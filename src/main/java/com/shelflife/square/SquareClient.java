@@ -9,6 +9,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -16,7 +18,10 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Calls Square's REST API with the store's own access token (read-only calls). */
+/**
+ * Calls Square's REST API with the store's own access token. Everything is read-only except
+ * {@link #ensureExpiryField()}, which adds the "Expiration date" field to the store's items once.
+ */
 @Component
 public class SquareClient implements SquareApi {
 
@@ -73,6 +78,115 @@ public class SquareClient implements SquareApi {
             }
         }
         throw new SquareApiException("Square catalog has more than " + MAX_PAGES + " pages; stopped paging");
+    }
+
+    /** Key of the "Expiration date" field ShelfLife adds to the store's Square items. */
+    static final String EXPIRY_KEY = "expires_on";
+    static final String EXPIRY_NAME = "Expiration date";
+
+    /** Field names an owner might have made themselves on the Square Dashboard; read like ShelfLife's own. */
+    private static final Set<String> EXPIRY_NAMES = Set.of("expiration date", "expiry date", "expires on",
+            "best by", "best before", "use by");
+
+    @Override
+    public void ensureExpiryField() {
+        String cursor = null;
+        for (int page = 0; page < MAX_PAGES; page++) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("object_types", List.of("CUSTOM_ATTRIBUTE_DEFINITION"));
+            if (cursor != null) {
+                body.put("cursor", cursor);
+            }
+            JsonNode response = post("/v2/catalog/search", body);
+            for (JsonNode object : response.path("objects")) {
+                JsonNode data = object.path("custom_attribute_definition_data");
+                boolean forItems = false;
+                for (JsonNode type : data.path("allowed_object_types")) {
+                    forItems |= "ITEM".equals(type.asText());
+                }
+                if (forItems && isExpiryField(text(data, "key"), text(data, "name"))) {
+                    return;
+                }
+            }
+            cursor = text(response, "cursor");
+            if (cursor == null) {
+                break;
+            }
+        }
+        Map<String, Object> definition = new LinkedHashMap<>();
+        definition.put("type", "STRING");
+        definition.put("name", EXPIRY_NAME);
+        definition.put("description",
+                "Best-by or expiry date of the stock on the shelf, like 12/31/2026. ShelfLife reads it.");
+        definition.put("key", EXPIRY_KEY);
+        definition.put("allowed_object_types", List.of("ITEM"));
+        definition.put("seller_visibility", "SELLER_VISIBILITY_READ_WRITE_VALUES");
+        definition.put("app_visibility", "APP_VISIBILITY_READ_ONLY");
+        definition.put("string_config", Map.of("enforce_uniqueness", false));
+        post("/v2/catalog/object", Map.of(
+                "idempotency_key", UUID.randomUUID().toString(),
+                "object", Map.of(
+                        "type", "CUSTOM_ATTRIBUTE_DEFINITION",
+                        "id", "#shelflife-expires-on",
+                        "custom_attribute_definition_data", definition)));
+    }
+
+    /** Square takes at most 1,000 catalog ids per inventory count request. */
+    static final int IDS_PER_COUNT = 1000;
+
+    @Override
+    public Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId) {
+        List<String> ids = List.copyOf(variationIds);
+        Map<String, BigDecimal> result = new LinkedHashMap<>();
+        for (int from = 0; from < ids.size(); from += IDS_PER_COUNT) {
+            List<String> chunk = ids.subList(from, Math.min(ids.size(), from + IDS_PER_COUNT));
+            String cursor = null;
+            for (int page = 0; page < MAX_PAGES; page++) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("catalog_object_ids", chunk);
+                body.put("location_ids", List.of(squareLocationId));
+                body.put("states", List.of("IN_STOCK"));
+                if (cursor != null) {
+                    body.put("cursor", cursor);
+                }
+                JsonNode response = post("/v2/inventory/counts/batch-retrieve", body);
+                for (JsonNode count : response.path("counts")) {
+                    String id = text(count, "catalog_object_id");
+                    if (id != null) {
+                        result.merge(id, quantity(count), BigDecimal::add);
+                    }
+                }
+                cursor = text(response, "cursor");
+                if (cursor == null) {
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    static boolean isExpiryField(String key, String name) {
+        if (key != null && (key.equals(EXPIRY_KEY) || key.endsWith(":" + EXPIRY_KEY))) {
+            return true;
+        }
+        return name != null && EXPIRY_NAMES.contains(name.trim().toLowerCase());
+    }
+
+    /** The text in an object's "Expiration date" field, or null when it has none. */
+    static String expiryText(JsonNode catalogObject) {
+        var fields = catalogObject.path("custom_attribute_values").fields();
+        while (fields.hasNext()) {
+            var field = fields.next();
+            JsonNode value = field.getValue();
+            if (isExpiryField(field.getKey(), text(value, "name"))
+                    || isExpiryField(text(value, "key"), null)) {
+                String text = text(value, "string_value");
+                if (text != null) {
+                    return text;
+                }
+            }
+        }
+        return null;
     }
 
     /** Square accepts at most 10 location ids per order search. */
@@ -163,14 +277,16 @@ public class SquareClient implements SquareApi {
         JsonNode item = object.path("item_data");
         String itemName = text(item, "name");
         boolean archived = item.path("is_archived").asBoolean(false);
+        String itemExpiry = expiryText(object);
         for (JsonNode variation : item.path("variations")) {
             String id = text(variation, "id");
             if (id == null || variation.path("is_deleted").asBoolean(false)) {
                 continue;
             }
             JsonNode data = variation.path("item_variation_data");
+            String expiry = expiryText(variation);
             into.add(new SquareVariation(id, itemName, text(data, "name"), text(data, "sku"), text(data, "upc"),
-                    archived));
+                    archived, expiry != null ? expiry : itemExpiry));
         }
     }
 

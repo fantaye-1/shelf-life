@@ -10,8 +10,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
- * Syncs the catalog from Square once the app has started and then every 30 minutes, and takes new
- * Square sales off batches every 5 minutes.
+ * Syncs the catalog from Square once the app has started and then every 15 minutes (which also
+ * reads the items' "Expiration date" field), and takes new Square sales off batches every 5 minutes.
+ * At startup it also makes sure Square items have that field.
  * Does nothing until SQUARE_ACCESS_TOKEN is set. Turned off with
  * {@code shelflife.square.schedule-enabled=false}, which the test build does so tests drive the
  * sync directly.
@@ -26,11 +27,14 @@ public class SquareSyncScheduler {
     private final SquareCatalogSync sync;
     private final SquareSalesSync sales;
     private final SquareProperties properties;
+    private final SquareApi square;
 
-    public SquareSyncScheduler(SquareCatalogSync sync, SquareSalesSync sales, SquareProperties properties) {
+    public SquareSyncScheduler(SquareCatalogSync sync, SquareSalesSync sales, SquareProperties properties,
+            SquareApi square) {
         this.sync = sync;
         this.sales = sales;
         this.properties = properties;
+        this.square = square;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -40,11 +44,16 @@ public class SquareSyncScheduler {
             return;
         }
         log.info("Square sync is on ({} environment)", properties.environment());
+        try {
+            square.ensureExpiryField();
+        } catch (RuntimeException e) {
+            log.warn("Could not add the Expiration date field to Square items: {}", e.getMessage());
+        }
         run();
         runSales();
     }
 
-    @Scheduled(cron = "${shelflife.square.sync-cron:0 */30 * * * *}", zone = "UTC")
+    @Scheduled(cron = "${shelflife.square.sync-cron:0 */15 * * * *}", zone = "UTC")
     void run() {
         if (!properties.isConfigured()) {
             return;

@@ -18,3 +18,21 @@ published images and the memory caps in `docker-compose.small.yml`.
    `https://<server>.<tailnet>.ts.net` address Tailscale prints.
 
 To update, run the same two commands again after new changes reach `main`.
+
+## Morning email
+
+To get the morning expiry email, add to `.env` (Gmail shown):
+```
+MAIL_PROVIDER=smtp
+SMTP_USERNAME=you@gmail.com
+SMTP_PASSWORD=<a Gmail app password>
+```
+Then set the store's digest address once (`PUT /api/locations/{id}` with `digestEmail`) and restart
+with the same `up -d --no-build` command.
+
+## Expiration dates from Square
+
+At startup ShelfLife adds an "Expiration date" field to the items in the Square Dashboard. Type the
+date of the stock on the shelf there (like `12/31/2026`). On the next catalog sync (every 15 minutes)
+the units in stock that aren't in a batch yet become a batch with that date. Change the date when a
+new delivery comes in.

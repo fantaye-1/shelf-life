@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /** The few Square calls ShelfLife needs. Tests swap in a fake; {@link SquareClient} calls Square. */
 public interface SquareApi {
@@ -16,6 +17,18 @@ public interface SquareApi {
 
     /** Every item variation in the catalog (all pages), with its item's name. */
     List<SquareVariation> variations();
+
+    /**
+     * Makes sure the store's Square items have an "Expiration date" field the owner can fill in on
+     * the Square Dashboard. Adds it the first time; does nothing once it exists.
+     */
+    void ensureExpiryField();
+
+    /**
+     * Units in stock at one Square location, by variation id. Variations Square doesn't track stock
+     * for are left out.
+     */
+    Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId);
 
     /**
      * Completed orders at these Square locations that closed at or after {@code closedFrom}, oldest
@@ -31,10 +44,17 @@ public interface SquareApi {
 
     /**
      * One sellable variation. {@code itemArchived} is true when the item is archived in Square
-     * (hidden from the POS but not deleted).
+     * (hidden from the POS but not deleted). {@code expiresOn} is the text in the item's
+     * "Expiration date" field, as typed; null when empty.
      */
     record SquareVariation(String id, String itemName, String variationName, String sku, String upc,
-            boolean itemArchived) {
+            boolean itemArchived, String expiresOn) {
+
+        /** A variation whose item has no expiration date filled in. */
+        SquareVariation(String id, String itemName, String variationName, String sku, String upc,
+                boolean itemArchived) {
+            this(id, itemName, variationName, sku, upc, itemArchived, null);
+        }
     }
 
     /**

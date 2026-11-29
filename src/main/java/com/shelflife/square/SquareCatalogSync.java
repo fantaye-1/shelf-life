@@ -41,13 +41,15 @@ public class SquareCatalogSync {
     private final MerchantRepository merchants;
     private final LocationRepository locations;
     private final ItemRepository items;
+    private final SquareExpirySync expiry;
 
     public SquareCatalogSync(SquareApi square, MerchantRepository merchants, LocationRepository locations,
-            ItemRepository items) {
+            ItemRepository items, SquareExpirySync expiry) {
         this.square = square;
         this.merchants = merchants;
         this.locations = locations;
         this.items = items;
+        this.expiry = expiry;
     }
 
     /** What one run did; {@code merchantId} is the ShelfLife store id the web app's Settings needs. */
@@ -103,6 +105,9 @@ public class SquareCatalogSync {
                 itemsAdded++;
             }
         }
+
+        // Dates typed into the items' "Expiration date" field in Square become batches.
+        expiry.sync(merchantId, variations);
 
         Result result = new Result(merchantId, locationsAdded, locationsUpdated, itemsAdded, itemsUpdated,
                 itemsSkipped);

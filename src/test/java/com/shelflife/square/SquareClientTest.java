@@ -18,6 +18,7 @@ import com.shelflife.square.SquareApi.SquareVariation;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -153,6 +154,79 @@ class SquareClientTest {
                 new SquareOrder("R1", "L1", Instant.parse("2026-11-28T16:00:00Z"), List.of(), List.of(
                         new SquareReturnLine("O1", "u1", "V1", new BigDecimal("2")),
                         new SquareReturnLine("O1", null, null, new BigDecimal("1")))));
+        server.verify();
+    }
+
+    @Test
+    void readsTheExpirationDateFromTheItemOrItsVariation() {
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM"))
+                .andRespond(json("""
+                        {"objects": [
+                          {"type": "ITEM", "id": "I1",
+                           "custom_attribute_values": {"expires_on": {"name": "Expiration date", "key": "expires_on",
+                             "type": "STRING", "string_value": "12/31/2026"}},
+                           "item_data": {"name": "Milk", "variations": [
+                             {"id": "V1", "item_variation_data": {"name": "Gallon"}},
+                             {"id": "V2", "custom_attribute_values": {"Square:abc": {"name": "Best by",
+                               "type": "STRING", "string_value": "1/5/2027"}},
+                              "item_variation_data": {"name": "Half gallon"}}
+                           ]}},
+                          {"type": "ITEM", "id": "I2",
+                           "custom_attribute_values": {"Square:xyz": {"name": "Brand", "string_value": "Almi"}},
+                           "item_data": {"name": "Kolo", "variations": [{"id": "V3", "item_variation_data": {}}]}}
+                        ]}"""));
+
+        assertThat(client.variations()).extracting(SquareVariation::id, SquareVariation::expiresOn)
+                .containsExactly(
+                        org.assertj.core.api.Assertions.tuple("V1", "12/31/2026"),
+                        org.assertj.core.api.Assertions.tuple("V2", "1/5/2027"),
+                        org.assertj.core.api.Assertions.tuple("V3", null));
+        server.verify();
+    }
+
+    @Test
+    void addsTheExpirationDateFieldOnlyWhenItIsMissing() {
+        server.expect(requestTo(SANDBOX + "/v2/catalog/search"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.object_types[0]").value("CUSTOM_ATTRIBUTE_DEFINITION"))
+                .andRespond(json("""
+                        {"objects": [{"type": "CUSTOM_ATTRIBUTE_DEFINITION", "custom_attribute_definition_data":
+                          {"name": "Brand", "key": "brand", "allowed_object_types": ["ITEM"]}}]}"""));
+        server.expect(requestTo(SANDBOX + "/v2/catalog/object"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.object.type").value("CUSTOM_ATTRIBUTE_DEFINITION"))
+                .andExpect(jsonPath("$.object.custom_attribute_definition_data.key").value("expires_on"))
+                .andExpect(jsonPath("$.object.custom_attribute_definition_data.name").value("Expiration date"))
+                .andExpect(jsonPath("$.object.custom_attribute_definition_data.allowed_object_types[0]").value("ITEM"))
+                .andRespond(json("{\"catalog_object\": {}}"));
+        client.ensureExpiryField();
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo(SANDBOX + "/v2/catalog/search"))
+                .andRespond(json("""
+                        {"objects": [{"type": "CUSTOM_ATTRIBUTE_DEFINITION", "custom_attribute_definition_data":
+                          {"name": "Expiration date", "key": "expires_on", "allowed_object_types": ["ITEM"]}}]}"""));
+        client.ensureExpiryField();
+        server.verify();
+    }
+
+    @Test
+    void readsUnitsInStockAtALocation() {
+        server.expect(requestTo(SANDBOX + "/v2/inventory/counts/batch-retrieve"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.location_ids[0]").value("L1"))
+                .andExpect(jsonPath("$.states[0]").value("IN_STOCK"))
+                .andRespond(json("""
+                        {"counts": [{"catalog_object_id": "V1", "location_id": "L1", "state": "IN_STOCK", "quantity": "12"}],
+                         "cursor": "next"}"""));
+        server.expect(requestTo(SANDBOX + "/v2/inventory/counts/batch-retrieve"))
+                .andExpect(jsonPath("$.cursor").value("next"))
+                .andRespond(json("""
+                        {"counts": [{"catalog_object_id": "V2", "location_id": "L1", "state": "IN_STOCK", "quantity": "2.5"}]}"""));
+
+        assertThat(client.inStock(List.of("V1", "V2", "V3"), "L1"))
+                .isEqualTo(Map.of("V1", new BigDecimal("12"), "V2", new BigDecimal("2.5")));
         server.verify();
     }
 
