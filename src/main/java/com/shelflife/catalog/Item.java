@@ -5,6 +5,7 @@ import com.shelflife.common.Text;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -27,6 +28,10 @@ public class Item extends BaseEntity {
 
     @Column(length = 14)
     private String gtin;
+
+    /** The last expiry date read from the item's "Expiration date" field in Square; null if none yet. */
+    @Column(name = "square_expires_on")
+    private LocalDate squareExpiresOn;
 
     protected Item() {
     }
@@ -71,5 +76,14 @@ public class Item extends BaseEntity {
 
     public String getGtin() {
         return gtin;
+    }
+
+    public LocalDate getSquareExpiresOn() {
+        return squareExpiresOn;
+    }
+
+    /** Remembers the Square expiry date ShelfLife has acted on, so it isn't acted on twice. */
+    public void rememberSquareExpiry(LocalDate expiresOn) {
+        this.squareExpiresOn = expiresOn;
     }
 }

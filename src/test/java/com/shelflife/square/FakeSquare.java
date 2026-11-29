@@ -1,10 +1,13 @@
 package com.shelflife.square;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -16,12 +19,21 @@ public class FakeSquare implements SquareApi {
     final List<SquareLocation> locations = new ArrayList<>();
     final List<SquareVariation> variations = new ArrayList<>();
     final List<SquareOrder> orders = new ArrayList<>();
+    /** Units in stock, by Square location id and then variation id. */
+    final Map<String, Map<String, BigDecimal>> stock = new HashMap<>();
+    int expiryFieldChecks;
 
     void reset(String squareMerchantId) {
         merchant = new SquareMerchant(squareMerchantId, "Zmarket23");
         locations.clear();
         variations.clear();
         orders.clear();
+        stock.clear();
+        expiryFieldChecks = 0;
+    }
+
+    void stock(String squareLocationId, String variationId, int units) {
+        stock.computeIfAbsent(squareLocationId, id -> new HashMap<>()).put(variationId, BigDecimal.valueOf(units));
     }
 
     @Override
@@ -37,6 +49,23 @@ public class FakeSquare implements SquareApi {
     @Override
     public List<SquareVariation> variations() {
         return List.copyOf(variations);
+    }
+
+    @Override
+    public void ensureExpiryField() {
+        expiryFieldChecks++;
+    }
+
+    @Override
+    public Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId) {
+        Map<String, BigDecimal> atLocation = stock.getOrDefault(squareLocationId, Map.of());
+        Map<String, BigDecimal> result = new HashMap<>();
+        for (String id : variationIds) {
+            if (atLocation.containsKey(id)) {
+                result.put(id, atLocation.get(id));
+            }
+        }
+        return result;
     }
 
     @Override

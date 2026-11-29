@@ -12,6 +12,20 @@ spring:
       ddl-auto: validate
   flyway:
     locations: classpath:db/migration
+  mail:
+    # Used only when MAIL_PROVIDER=smtp. For Gmail: smtp.gmail.com, port 587, the Gmail address as the
+    # username and a Gmail app password (not the account password) as the password.
+    host: ${SMTP_HOST:smtp.gmail.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 server:
   port: ${PORT:8080}
@@ -25,11 +39,18 @@ management:
     health:
       # Don't reveal component details to anonymous callers.
       show-details: never
+  health:
+    mail:
+      # The app is healthy even when the mail server is unreachable or not set up; the digest retries.
+      enabled: false
 
 shelflife:
   mail:
-    # "log" writes emails to the log instead of sending them (development). A real provider comes before launch.
+    # "log" writes emails to the log instead of sending them (development); "smtp" sends them through
+    # the SMTP server above.
     provider: ${MAIL_PROVIDER:log}
+    # The sender address; defaults to the SMTP username.
+    from: ${MAIL_FROM:${SMTP_USERNAME:}}
   digest:
     # Each store gets its digest once its own local clock reaches this hour (0-23).
     send-hour: ${DIGEST_SEND_HOUR:7}
@@ -44,7 +65,8 @@ shelflife:
     # "sandbox" (Square's test data) or "production" (the real store).
     environment: ${SQUARE_ENVIRONMENT:sandbox}
     api-version: "2025-01-23"
-    # When to copy locations and items from Square again (UTC, Spring cron with seconds). It also runs at startup.
-    sync-cron: "0 */30 * * * *"
+    # When to copy locations and items (and their Expiration dates) from Square again (UTC, Spring cron
+    # with seconds). It also runs at startup.
+    sync-cron: "0 */15 * * * *"
     # When to take new Square sales off batches (UTC, Spring cron with seconds).
     sales-cron: "30 */5 * * * *"
