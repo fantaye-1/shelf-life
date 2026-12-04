@@ -45,16 +45,24 @@ public interface SquareApi {
     /**
      * One sellable variation. {@code itemArchived} is true when the item is archived in Square
      * (hidden from the POS but not deleted). {@code expiresOn} is the text in the item's
-     * "Expiration date" field, as typed; null when empty.
+     * "Expiration date" field, as typed; null when empty. {@code unitCostCents} is the variation's
+     * default unit cost in Square (from its vendor), in cents; null when Square has none.
      */
     record SquareVariation(String id, String itemName, String variationName, String sku, String upc,
-            boolean itemArchived, String expiresOn) {
+            boolean itemArchived, String expiresOn, Integer unitCostCents) {
 
-        /** A variation whose item has no expiration date filled in. */
+        /** A variation whose item has no expiration date and no unit cost in Square. */
         SquareVariation(String id, String itemName, String variationName, String sku, String upc,
                 boolean itemArchived) {
-            this(id, itemName, variationName, sku, upc, itemArchived, null);
+            this(id, itemName, variationName, sku, upc, itemArchived, null, null);
         }
+
+        /** A variation with no unit cost in Square. */
+        SquareVariation(String id, String itemName, String variationName, String sku, String upc,
+                boolean itemArchived, String expiresOn) {
+            this(id, itemName, variationName, sku, upc, itemArchived, expiresOn, null);
+        }
+    }
     }
 
     /**

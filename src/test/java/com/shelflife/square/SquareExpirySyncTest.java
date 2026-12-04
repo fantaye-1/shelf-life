@@ -61,6 +61,17 @@ class SquareExpirySyncTest {
     }
 
     @Test
+    void theBatchTakesTheUnitCostFromSquare() {
+        square.variations.add(new SquareVariation("V-milk", "Whole Milk", "Regular", null, null, false,
+                "12/10/2026", 199));
+        square.stock("L-1", "V-milk", 4);
+
+        UUID merchantId = sync.sync().merchantId();
+
+        assertThat(batchesOf(merchantId)).extracting(Batch::getUnitCostCents).containsExactly(199);
+    }
+
+    @Test
     void theSameDateIsOnlyActedOnOnce() {
         square.variations.add(milk("12/10/2026"));
         square.stock("L-1", "V-milk", 12);

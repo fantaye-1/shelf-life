@@ -166,7 +166,8 @@ class SquareClientTest {
                            "custom_attribute_values": {"expires_on": {"name": "Expiration date", "key": "expires_on",
                              "type": "STRING", "string_value": "12/31/2026"}},
                            "item_data": {"name": "Milk", "variations": [
-                             {"id": "V1", "item_variation_data": {"name": "Gallon"}},
+                             {"id": "V1", "item_variation_data": {"name": "Gallon",
+                               "default_unit_cost": {"amount": 199, "currency": "USD"}}},
                              {"id": "V2", "custom_attribute_values": {"Square:abc": {"name": "Best by",
                                "type": "STRING", "string_value": "1/5/2027"}},
                               "item_variation_data": {"name": "Half gallon"}}
@@ -176,11 +177,12 @@ class SquareClientTest {
                            "item_data": {"name": "Kolo", "variations": [{"id": "V3", "item_variation_data": {}}]}}
                         ]}"""));
 
-        assertThat(client.variations()).extracting(SquareVariation::id, SquareVariation::expiresOn)
+        assertThat(client.variations())
+                .extracting(SquareVariation::id, SquareVariation::expiresOn, SquareVariation::unitCostCents)
                 .containsExactly(
-                        org.assertj.core.api.Assertions.tuple("V1", "12/31/2026"),
-                        org.assertj.core.api.Assertions.tuple("V2", "1/5/2027"),
-                        org.assertj.core.api.Assertions.tuple("V3", null));
+                        org.assertj.core.api.Assertions.tuple("V1", "12/31/2026", 199),
+                        org.assertj.core.api.Assertions.tuple("V2", "1/5/2027", null),
+                        org.assertj.core.api.Assertions.tuple("V3", null, null));
         server.verify();
     }
 
