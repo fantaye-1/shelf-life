@@ -81,6 +81,12 @@ public class BatchController {
         return ResponseEntity.status(HttpStatus.CREATED).body(waste.record(merchantId, id, request.quantity()));
     }
 
+    /** Everything done to one batch in the app (logged, sales, markdown, sold out, waste, date fixes), oldest first. */
+    @GetMapping("/{id}/history")
+    public List<BatchEventResponse> history(@CurrentMerchant UUID merchantId, @PathVariable UUID id) {
+        return service.history(merchantId, id);
+    }
+
     /** Waste records of one batch, oldest first. */
     @GetMapping("/{id}/waste")
     public List<WasteResponse> listWaste(@CurrentMerchant UUID merchantId, @PathVariable UUID id) {
