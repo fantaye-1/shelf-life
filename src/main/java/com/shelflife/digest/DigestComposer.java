@@ -1,6 +1,7 @@
 package com.shelflife.digest;
 
 import com.shelflife.inventory.BatchStatus;
+import com.shelflife.inventory.ExpiredStockPuller.ToPull;
 import com.shelflife.inventory.ExpiringBatch;
 import com.shelflife.inventory.ExpiringReport;
 import com.shelflife.inventory.ExpiryWindow;
@@ -37,11 +38,23 @@ public final class DigestComposer {
     }
 
     public static EmailMessage compose(String to, String merchantName, ExpiringReport report) {
-        return new EmailMessage(to, subject(report), body(merchantName, report));
+        return compose(to, merchantName, report, List.of());
+    }
+
+    /** The morning email, starting with the expired units to take off the shelf today. */
+    public static EmailMessage compose(String to, String merchantName, ExpiringReport report, List<ToPull> toPull) {
+        return new EmailMessage(to, subject(report, toPull), body(merchantName, report, toPull));
     }
 
     static String subject(ExpiringReport report) {
+        return subject(report, List.of());
+    }
+
+    static String subject(ExpiringReport report, List<ToPull> toPull) {
         List<String> parts = new ArrayList<>();
+        if (!toPull.isEmpty()) {
+            parts.add(toPull.size() + " to pull from the shelf");
+        }
         for (ExpiryWindow window : ExpiryWindow.values()) {
             long count = report.counts().getOrDefault(window, 0L);
             if (count > 0) {
@@ -53,12 +66,44 @@ public final class DigestComposer {
     }
 
     static String body(String merchantName, ExpiringReport report) {
+        return body(merchantName, report, List.of());
+    }
+
+    static String body(String merchantName, ExpiringReport report, List<ToPull> toPull) {
         StringBuilder out = new StringBuilder();
         out.append("Good morning. Here is what expires soon at ").append(report.locationName());
         if (merchantName != null) {
             out.append(" (").append(merchantName).append(')');
         }
         out.append(", as of ").append(LONG.format(report.storeToday())).append(".\n");
+
+        if (!toPull.isEmpty()) {
+            out.append("\nREMOVE FROM THE SHELF TODAY (").append(toPull.size()).append(")\n")
+                    .append("These are past their date. ShelfLife has written them off as waste and taken them out of")
+                    .append(" Square's stock, so please take them off the shelf.\n");
+            long pulledLoss = 0;
+            int unknownCost = 0;
+            for (ToPull item : toPull) {
+                out.append("- ").append(item.itemName() == null ? "Unknown item" : item.itemName());
+                if (item.sku() != null) {
+                    out.append(" [").append(item.sku()).append(']');
+                }
+                out.append(": ").append(item.quantity()).append(" (expired ").append(SHORT.format(item.expiresOn()))
+                        .append("), ").append(item.lossCents() == null ? "cost unknown" : Money.format(item.lossCents()))
+                        .append('\n');
+                if (item.lossCents() == null) {
+                    unknownCost++;
+                } else {
+                    pulledLoss += item.lossCents();
+                }
+            }
+            out.append("Wasted: ").append(Money.format(pulledLoss));
+            if (unknownCost > 0) {
+                out.append(" (plus ").append(unknownCost).append(unknownCost == 1 ? " item" : " items")
+                        .append(" with no cost)");
+            }
+            out.append(".\n");
+        }
 
         for (ExpiryWindow window : ExpiryWindow.values()) {
             List<ExpiringBatch> inWindow = report.batches().stream().filter(b -> b.window() == window).toList();

@@ -1,5 +1,7 @@
 package com.shelflife.digest;
 
+import com.shelflife.inventory.ExpiredStockPuller;
+import com.shelflife.inventory.ExpiredStockPuller.ToPull;
 import com.shelflife.inventory.ExpiringReport;
 import com.shelflife.inventory.ExpiringService;
 import com.shelflife.notify.EmailSender;
@@ -10,6 +12,7 @@ import com.shelflife.store.MerchantRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,13 +35,14 @@ public class DailyDigestJob {
     private final LocationRepository locations;
     private final MerchantRepository merchants;
     private final ExpiringService expiring;
+    private final ExpiredStockPuller puller;
     private final EmailSender sender;
     private final Clock clock;
     private final int sendHour;
     private final int withinDays;
 
     public DailyDigestJob(LocationRepository locations, MerchantRepository merchants, ExpiringService expiring,
-            EmailSender sender, Clock clock,
+            ExpiredStockPuller puller, EmailSender sender, Clock clock,
             @Value("${shelflife.digest.send-hour:7}") int sendHour,
             @Value("${shelflife.digest.within-days:" + ExpiringService.DEFAULT_WITHIN_DAYS + "}") int withinDays) {
         if (sendHour < 0 || sendHour > 23) {
@@ -51,6 +55,7 @@ public class DailyDigestJob {
         this.locations = locations;
         this.merchants = merchants;
         this.expiring = expiring;
+        this.puller = puller;
         this.sender = sender;
         this.clock = clock;
         this.sendHour = sendHour;
@@ -91,12 +96,18 @@ public class DailyDigestJob {
             return false; // another run or instance took it
         }
         try {
+            // Expired stock goes into the email first and is taken out of stock right after it is sent,
+            // so a failed send leaves it in place for the next try.
+            List<ToPull> toPull = puller.expired(location, storeToday);
             ExpiringReport report = expiring.report(location.getMerchantId(), location.getId(), withinDays);
-            if (report.batches().isEmpty()) {
+            List<java.util.UUID> pulling = toPull.stream().map(ToPull::batchId).toList();
+            ExpiringReport stillOnSale = report.without(pulling);
+            if (stillOnSale.batches().isEmpty() && toPull.isEmpty()) {
                 return false;
             }
             String merchantName = merchants.findById(location.getMerchantId()).map(Merchant::getName).orElse(null);
-            sender.send(DigestComposer.compose(location.getDigestEmail(), merchantName, report));
+            sender.send(DigestComposer.compose(location.getDigestEmail(), merchantName, stillOnSale, toPull));
+            puller.pull(location, toPull);
             return true;
         } catch (RuntimeException e) {
             locations.releaseDigest(location.getId(), storeToday);

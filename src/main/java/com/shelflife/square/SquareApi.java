@@ -31,6 +31,13 @@ public interface SquareApi {
     Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId);
 
     /**
+     * Moves units of a variation at one Square location from in stock to waste. Square makes the
+     * change once per idempotency key, so repeating a call is safe.
+     */
+    void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+            Instant occurredAt);
+
+    /**
      * Completed orders at these Square locations that closed at or after {@code closedFrom}, oldest
      * first (all pages).
      */

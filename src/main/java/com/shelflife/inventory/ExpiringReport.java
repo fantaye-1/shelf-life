@@ -1,6 +1,8 @@
 package com.shelflife.inventory;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,4 +25,28 @@ public record ExpiringReport(
         long knownValueAtRiskCents,
         int batchesWithUnknownCost,
         List<ExpiringBatch> batches) {
+
+    /** The same report without the given batches, with its counts and totals worked out again. */
+    public ExpiringReport without(Collection<UUID> batchIds) {
+        if (batchIds.isEmpty()) {
+            return this;
+        }
+        List<ExpiringBatch> kept = batches.stream().filter(b -> !batchIds.contains(b.batchId())).toList();
+        Map<ExpiryWindow, Long> keptCounts = new EnumMap<>(ExpiryWindow.class);
+        for (ExpiryWindow window : ExpiryWindow.values()) {
+            keptCounts.put(window, 0L);
+        }
+        long value = 0;
+        int unknown = 0;
+        for (ExpiringBatch batch : kept) {
+            keptCounts.merge(batch.window(), 1L, Long::sum);
+            if (batch.valueAtRiskCents() == null) {
+                unknown++;
+            } else {
+                value += batch.valueAtRiskCents();
+            }
+        }
+        return new ExpiringReport(locationId, locationName, storeToday, withinDays, Map.copyOf(keptCounts), value,
+                unknown, kept);
+    }
 }
