@@ -34,21 +34,24 @@ public class WasteService {
     private final WasteEntryRepository waste;
     private final LocationRepository locations;
     private final ItemRepository items;
+    private final BatchEventRepository events;
     private final Clock clock;
 
     public WasteService(BatchRepository batches, WasteEntryRepository waste, LocationRepository locations,
-            ItemRepository items, Clock clock) {
+            ItemRepository items, BatchEventRepository events, Clock clock) {
         this.batches = batches;
         this.waste = waste;
         this.locations = locations;
         this.items = items;
+        this.events = events;
         this.clock = clock;
     }
 
-    /** Throws units of a batch away, recording the dollar loss. The batch and the record change together. */
+    /** Throws units of a batch away, recording the dollar loss. The batch, the record and the batch history change together. */
     public WasteRecordedResponse record(UUID merchantId, UUID batchId, int quantity) {
         Batch batch = batch(merchantId, batchId);
         WasteEntry entry = waste.save(batch.recordWaste(quantity, clock.instant()));
+        events.save(BatchEvent.moved(batch, BatchAction.WASTED, quantity, entry.getRecordedAt()));
         Location location = locations.findByMerchantIdAndId(merchantId, batch.getLocationId())
                 .orElseThrow(() -> new NotFoundException("Location", batch.getLocationId()));
         return new WasteRecordedResponse(WasteResponse.of(entry), BatchResponse.of(batch, location.today(clock)));

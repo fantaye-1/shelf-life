@@ -175,6 +175,8 @@ Rules:
   - [ ] Slice 2b: sales by weight; order webhooks once the app is online.
 - [ ] **M8: Hardening.** App login, roles (owner/staff), rate limits, audit log, tenant-isolation tests.
   - [x] Slice 0 (before hosting Zmarket23): one shared sign-in for the whole web app and its `/api` (nginx basic auth from `APP_USERNAME` / `APP_PASSWORD`, at least 12 characters, hashed at container start; the web container refuses to start without it). The CI stack check proves requests without it, or with a wrong password, get 401. To be used only over HTTPS or a private network such as Tailscale.
+  - [x] Slice 1: **batch audit log** (V7 `batch_event`, add-only): every batch change made in the app (logged, sold, marked down, sold out with the units that were left, wasted, expiry fixed with the old and new date) is written in the same transaction as the change, so a failed change leaves nothing; repeats that change nothing (marking down twice, saving the same date) add nothing. `GET /api/batches/{id}/history` lists it oldest first. Tenant-safe composite foreign key and isolation tests.
+  - [ ] Slice 2: changes made by the Square sync (sales, returns, batches started from Square expiry dates) in the same log; who did it once there is a login.
 - [ ] **M9: Billing (code only).** Plans, trial, subscription status; the provider account is set up by Abrham.
 - [ ] **M10: Launch.** Production deploy, monitoring, backups, Square App Marketplace listing, onboarding guide.
 - [ ] **Pilot.** Two weeks of real use at Zmarket23, fixing what the shelf teaches us.

@@ -11,7 +11,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,13 +29,15 @@ public class BatchService {
     private final BatchRepository batches;
     private final ItemRepository items;
     private final LocationRepository locations;
+    private final BatchEventRepository events;
     private final Clock clock;
 
     public BatchService(BatchRepository batches, ItemRepository items, LocationRepository locations,
-            Clock clock) {
+            BatchEventRepository events, Clock clock) {
         this.batches = batches;
         this.items = items;
         this.locations = locations;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -47,6 +48,7 @@ public class BatchService {
         Location location = location(merchantId, request.locationId());
         Batch batch = batches.save(new Batch(merchantId, request.itemId(), request.locationId(),
                 request.expiresOn(), request.quantity(), request.unitCostCents()));
+        events.save(BatchEvent.moved(batch, BatchAction.LOGGED, request.quantity(), clock.instant()));
         return BatchResponse.of(batch, location.today(clock));
     }
 
@@ -67,25 +69,49 @@ public class BatchService {
                 .stream().map(batch -> BatchResponse.of(batch, today)).toList();
     }
 
+    /** What happened to one batch in the app, oldest first. */
+    @Transactional(readOnly = true)
+    public List<BatchEventResponse> history(UUID merchantId, UUID batchId) {
+        batch(merchantId, batchId);
+        return events.findAllByMerchantIdAndBatchIdOrderBySeqAsc(merchantId, batchId)
+                .stream().map(BatchEventResponse::of).toList();
+    }
+
+    /** Marks a batch down. Marking down again is harmless and adds nothing to the history. */
     public BatchResponse markDown(UUID merchantId, UUID batchId) {
-        return change(merchantId, batchId, Batch::markDown);
+        Batch batch = batch(merchantId, batchId);
+        boolean wasMarkedDown = batch.getStatus() == BatchStatus.MARKED_DOWN;
+        batch.markDown();
+        if (!wasMarkedDown) {
+            events.save(BatchEvent.markedDown(batch, clock.instant()));
+        }
+        return view(merchantId, batch);
     }
 
     public BatchResponse recordSale(UUID merchantId, UUID batchId, int quantity) {
-        return change(merchantId, batchId, batch -> batch.recordSale(quantity));
-    }
-
-    public BatchResponse markSoldOut(UUID merchantId, UUID batchId) {
-        return change(merchantId, batchId, Batch::markSoldOut);
-    }
-
-    public BatchResponse correctExpiry(UUID merchantId, UUID batchId, LocalDate expiresOn) {
-        return change(merchantId, batchId, batch -> batch.correctExpiry(expiresOn));
-    }
-
-    private BatchResponse change(UUID merchantId, UUID batchId, Consumer<Batch> action) {
         Batch batch = batch(merchantId, batchId);
-        action.accept(batch);
+        batch.recordSale(quantity);
+        events.save(BatchEvent.moved(batch, BatchAction.SOLD, quantity, clock.instant()));
+        return view(merchantId, batch);
+    }
+
+    /** The shelf is empty: what was left counts as sold, and the history keeps how many that was. */
+    public BatchResponse markSoldOut(UUID merchantId, UUID batchId) {
+        Batch batch = batch(merchantId, batchId);
+        int left = batch.getQuantityRemaining();
+        batch.markSoldOut();
+        events.save(BatchEvent.moved(batch, BatchAction.SOLD_OUT, left, clock.instant()));
+        return view(merchantId, batch);
+    }
+
+    /** Fixes the expiry date. Saving the same date again adds nothing to the history. */
+    public BatchResponse correctExpiry(UUID merchantId, UUID batchId, LocalDate expiresOn) {
+        Batch batch = batch(merchantId, batchId);
+        LocalDate before = batch.getExpiresOn();
+        batch.correctExpiry(expiresOn);
+        if (!before.equals(expiresOn)) {
+            events.save(BatchEvent.expiryCorrected(batch, before, expiresOn, clock.instant()));
+        }
         return view(merchantId, batch);
     }
 
