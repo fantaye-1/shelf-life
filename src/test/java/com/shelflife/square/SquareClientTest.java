@@ -233,6 +233,23 @@ class SquareClientTest {
     }
 
     @Test
+    void movesExpiredUnitsFromInStockToWaste() {
+        server.expect(requestTo(SANDBOX + "/v2/inventory/changes/batch-create"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.idempotency_key").value("shelflife-expired-b1"))
+                .andExpect(jsonPath("$.changes[0].type").value("ADJUSTMENT"))
+                .andExpect(jsonPath("$.changes[0].adjustment.catalog_object_id").value("V1"))
+                .andExpect(jsonPath("$.changes[0].adjustment.location_id").value("L1"))
+                .andExpect(jsonPath("$.changes[0].adjustment.from_state").value("IN_STOCK"))
+                .andExpect(jsonPath("$.changes[0].adjustment.to_state").value("WASTE"))
+                .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("3"))
+                .andRespond(json("{\"counts\": []}"));
+
+        client.recordWaste("V1", "L1", 3, "shelflife-expired-b1", Instant.parse("2026-12-05T12:05:00Z"));
+        server.verify();
+    }
+
+    @Test
     void aRejectedTokenBecomesAClearErrorWithoutTheToken() {
         server.expect(requestTo(SANDBOX + "/v2/merchants/me"))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED));

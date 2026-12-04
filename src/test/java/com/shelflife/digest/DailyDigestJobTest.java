@@ -192,7 +192,52 @@ class DailyDigestJobTest {
         job.runDue();
         assertThat(sender.to(east)).hasSize(1);
         assertThat(sender.to(west)).hasSize(1);
-        assertThat(sender.to(west).get(0).body()).contains("PULL NOW: expired and still on the shelf (1)");
+        assertThat(sender.to(west).get(0).body()).contains("REMOVE FROM THE SHELF TODAY (1)");
+    }
+
+    @Test
+    void expiredStockIsListedToPullAndWrittenOffAfterTheEmail() {
+        String to = address();
+        UUID dayton = store("Dayton", "America/New_York", to);
+        batch(dayton, "2026-12-04"); // past its date on Dec 5
+        batch(dayton, "2026-12-08"); // still good
+
+        clock.set("2026-12-05T12:05:00Z"); // 7:05 AM Dec 5 in Dayton
+        job.runDue();
+
+        EmailMessage email = sender.to(to).get(0);
+        assertThat(email.subject()).isEqualTo("Dayton expiry digest: 1 to pull from the shelf, 1 in 3 days");
+        assertThat(email.body())
+                .contains("REMOVE FROM THE SHELF TODAY (1)")
+                .contains("- Whole milk 1 gal: 6 (expired Fri Dec 4), $15.00")
+                .contains("Wasted: $15.00.")
+                .contains("- Whole milk 1 gal: 6 left, expires Tue Dec 8, $15.00")
+                .doesNotContain("PULL NOW");
+        assertThat(batches.findAllByMerchantIdAndItemIdOrderByExpiresOnAsc(zmarket, milk))
+                .filteredOn(b -> b.getLocationId().equals(dayton))
+                .extracting(Batch::getExpiresOn, Batch::getStatus, Batch::getQuantityRemaining)
+                .containsExactly(
+                        org.assertj.core.api.Assertions.tuple(LocalDate.parse("2026-12-04"),
+                                com.shelflife.inventory.BatchStatus.WASTED, 0),
+                        org.assertj.core.api.Assertions.tuple(LocalDate.parse("2026-12-08"),
+                                com.shelflife.inventory.BatchStatus.ACTIVE, 6));
+    }
+
+    @Test
+    void expiredStockStaysWhenTheEmailFails() {
+        String to = address();
+        UUID dayton = store("Dayton", "America/New_York", to);
+        batch(dayton, "2026-12-09");
+        sender.failFor.add(to);
+
+        clock.set("2026-12-10T12:05:00Z");
+        job.runDue();
+
+        assertThat(batches.findAllByMerchantIdAndItemIdOrderByExpiresOnAsc(zmarket, milk))
+                .filteredOn(b -> b.getLocationId().equals(dayton))
+                .extracting(Batch::getStatus)
+                .containsExactly(com.shelflife.inventory.BatchStatus.ACTIVE);
+        sender.failFor.remove(to);
     }
 
     @Test

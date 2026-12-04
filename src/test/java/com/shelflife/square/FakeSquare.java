@@ -22,6 +22,8 @@ public class FakeSquare implements SquareApi {
     /** Units in stock, by Square location id and then variation id. */
     final Map<String, Map<String, BigDecimal>> stock = new HashMap<>();
     int expiryFieldChecks;
+    /** Waste adjustments sent to Square: variation id, location id, quantity, idempotency key. */
+    final List<String> wasted = new ArrayList<>();
 
     void reset(String squareMerchantId) {
         merchant = new SquareMerchant(squareMerchantId, "Zmarket23");
@@ -30,6 +32,7 @@ public class FakeSquare implements SquareApi {
         orders.clear();
         stock.clear();
         expiryFieldChecks = 0;
+        wasted.clear();
     }
 
     void stock(String squareLocationId, String variationId, int units) {
@@ -66,6 +69,14 @@ public class FakeSquare implements SquareApi {
             }
         }
         return result;
+    }
+
+    @Override
+    public void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+            Instant occurredAt) {
+        wasted.add(variationId + "@" + squareLocationId + " x" + quantity + " " + idempotencyKey);
+        Map<String, BigDecimal> atLocation = stock.computeIfAbsent(squareLocationId, id -> new HashMap<>());
+        atLocation.merge(variationId, BigDecimal.valueOf(-quantity), BigDecimal::add);
     }
 
     @Override
