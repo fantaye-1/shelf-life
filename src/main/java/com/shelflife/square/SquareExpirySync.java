@@ -28,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
  * If every unit is already in a batch (the owner logged it in ShelfLife too), nothing is added.
  *
  * <p>Each date is acted on once: the item remembers the last date it saw. Clearing the field in
- * Square changes nothing. Units sold by weight (fractions) are rounded down.
+ * Square changes nothing. Units sold by weight (fractions) are rounded down. The batch takes the
+ * item's unit cost from Square, so the dollars at risk are known.
  */
 @Service
 public class SquareExpirySync {
@@ -62,6 +63,7 @@ public class SquareExpirySync {
     public Result sync(UUID merchantId, List<SquareVariation> variations) {
         Map<String, Item> changed = new LinkedHashMap<>();
         Map<String, LocalDate> dates = new LinkedHashMap<>();
+        Map<String, Integer> costs = new LinkedHashMap<>();
         for (SquareVariation variation : variations) {
             LocalDate date = ExpiryDates.parse(variation.expiresOn());
             if (date == null) {
@@ -76,6 +78,7 @@ public class SquareExpirySync {
                     .ifPresent(item -> {
                         changed.put(variation.id(), item);
                         dates.put(variation.id(), date);
+                        costs.put(variation.id(), variation.unitCostCents());
                     });
         }
         if (changed.isEmpty()) {
@@ -100,7 +103,7 @@ public class SquareExpirySync {
                 int untracked = onHand - inBatches;
                 if (untracked > 0) {
                     batches.save(new Batch(merchantId, item.getId(), location.getId(), dates.get(entry.getKey()),
-                            untracked, null));
+                            untracked, costs.get(entry.getKey())));
                     batchesAdded++;
                     unitsAdded += untracked;
                 }

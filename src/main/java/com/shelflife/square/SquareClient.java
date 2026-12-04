@@ -172,6 +172,16 @@ public class SquareClient implements SquareApi {
         return name != null && EXPIRY_NAMES.contains(name.trim().toLowerCase());
     }
 
+    /** A variation's default unit cost in cents (US dollars only), or null when Square has none. */
+    static Integer unitCostCents(JsonNode variationData) {
+        JsonNode cost = variationData.path("default_unit_cost");
+        if (!cost.path("amount").canConvertToInt() || !"USD".equals(text(cost, "currency"))) {
+            return null;
+        }
+        int cents = cost.path("amount").asInt();
+        return cents >= 0 ? cents : null;
+    }
+
     /** The text in an object's "Expiration date" field, or null when it has none. */
     static String expiryText(JsonNode catalogObject) {
         var fields = catalogObject.path("custom_attribute_values").fields();
@@ -286,7 +296,7 @@ public class SquareClient implements SquareApi {
             JsonNode data = variation.path("item_variation_data");
             String expiry = expiryText(variation);
             into.add(new SquareVariation(id, itemName, text(data, "name"), text(data, "sku"), text(data, "upc"),
-                    archived, expiry != null ? expiry : itemExpiry));
+                    archived, expiry != null ? expiry : itemExpiry, unitCostCents(data)));
         }
     }
 
