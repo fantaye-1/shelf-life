@@ -63,7 +63,6 @@ public interface SquareApi {
             this(id, itemName, variationName, sku, upc, itemArchived, expiresOn, null);
         }
     }
-    }
 
     /**
      * A completed order. Line items without a catalog variation (custom amounts) have a null id.
