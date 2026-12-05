@@ -45,11 +45,15 @@ public class BatchEvent extends BaseEntity {
     @Column(name = "recorded_at", nullable = false, updatable = false)
     private Instant recordedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false, length = 16)
+    private BatchEventSource source;
+
     protected BatchEvent() {
     }
 
     private BatchEvent(Batch batch, BatchAction action, Integer quantity, LocalDate expiresOnBefore,
-            LocalDate expiresOnAfter, Instant recordedAt) {
+            LocalDate expiresOnAfter, Instant recordedAt, BatchEventSource source) {
         this.merchantId = batch.getMerchantId();
         this.batchId = Objects.requireNonNull(batch.getId(), "batch must be saved before its history");
         this.action = action;
@@ -57,23 +61,41 @@ public class BatchEvent extends BaseEntity {
         this.expiresOnBefore = expiresOnBefore;
         this.expiresOnAfter = expiresOnAfter;
         this.recordedAt = Objects.requireNonNull(recordedAt, "recordedAt is required");
+        this.source = Objects.requireNonNull(source, "source is required");
     }
 
-    /** An action that moved units (logged, sold, sold out, wasted). */
+    /** An action someone took in the app that moved units (logged, sold, sold out, wasted). */
     static BatchEvent moved(Batch batch, BatchAction action, int quantity, Instant recordedAt) {
+        return moved(batch, action, quantity, BatchEventSource.APP, recordedAt);
+    }
+
+    /** An action that moved units (logged, sold, sold out, wasted, returned), from the given source. */
+    static BatchEvent moved(Batch batch, BatchAction action, int quantity, BatchEventSource source,
+            Instant recordedAt) {
         if (action == BatchAction.MARKED_DOWN || action == BatchAction.EXPIRY_CORRECTED) {
             throw new IllegalArgumentException(action + " moves no units");
         }
-        return new BatchEvent(batch, action, quantity, null, null, recordedAt);
+        return new BatchEvent(batch, action, quantity, null, null, recordedAt, source);
+    }
+
+    /**
+     * A change the Square sync made: a batch started from a Square expiration date ({@code LOGGED}),
+     * units sold in Square ({@code SOLD}) or returned in Square ({@code RETURNED}).
+     */
+    public static BatchEvent fromSquare(Batch batch, BatchAction action, int quantity, Instant recordedAt) {
+        if (action != BatchAction.LOGGED && action != BatchAction.SOLD && action != BatchAction.RETURNED) {
+            throw new IllegalArgumentException("The Square sync doesn't record " + action);
+        }
+        return moved(batch, action, quantity, BatchEventSource.SQUARE, recordedAt);
     }
 
     static BatchEvent markedDown(Batch batch, Instant recordedAt) {
-        return new BatchEvent(batch, BatchAction.MARKED_DOWN, null, null, null, recordedAt);
+        return new BatchEvent(batch, BatchAction.MARKED_DOWN, null, null, null, recordedAt, BatchEventSource.APP);
     }
 
     static BatchEvent expiryCorrected(Batch batch, LocalDate before, LocalDate after, Instant recordedAt) {
         return new BatchEvent(batch, BatchAction.EXPIRY_CORRECTED, null,
-                Objects.requireNonNull(before), Objects.requireNonNull(after), recordedAt);
+                Objects.requireNonNull(before), Objects.requireNonNull(after), recordedAt, BatchEventSource.APP);
     }
 
     public UUID getMerchantId() {
@@ -102,5 +124,9 @@ public class BatchEvent extends BaseEntity {
 
     public Instant getRecordedAt() {
         return recordedAt;
+    }
+
+    public BatchEventSource getSource() {
+        return source;
     }
 }

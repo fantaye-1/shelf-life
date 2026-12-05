@@ -19,6 +19,7 @@ import com.shelflife.store.MerchantRepository;
 import com.shelflife.web.CurrentMerchantResolver;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +66,15 @@ class BatchHistoryApiTest {
 
     @Autowired
     private ItemRepository items;
+
+    @Autowired
+    private BatchRepository batches;
+
+    @Autowired
+    private ExpiredStockPuller puller;
+
+    @Autowired
+    private Clock clock;
 
     private UUID zmarket;
     private UUID otherStore;
@@ -118,6 +128,7 @@ class BatchHistoryApiTest {
                 .andExpect(jsonPath("$[0].action").value("LOGGED"))
                 .andExpect(jsonPath("$[0].quantity").value(12))
                 .andExpect(jsonPath("$[0].recordedAt").value(NOW))
+                .andExpect(jsonPath("$[0].source").value("APP"))
                 .andExpect(jsonPath("$[1].action").value("EXPIRY_CORRECTED"))
                 .andExpect(jsonPath("$[1].quantity").value(nullValue()))
                 .andExpect(jsonPath("$[1].expiresOnBefore").value("2026-11-28"))
@@ -129,6 +140,7 @@ class BatchHistoryApiTest {
                 .andExpect(jsonPath("$[3].quantity").value(nullValue()))
                 .andExpect(jsonPath("$[4].action").value("WASTED"))
                 .andExpect(jsonPath("$[4].quantity").value(2))
+                .andExpect(jsonPath("$[4].source").value("APP"))
                 // Sold out records how many were still on the shelf: 12 - 3 sold - 2 wasted.
                 .andExpect(jsonPath("$[5].action").value("SOLD_OUT"))
                 .andExpect(jsonPath("$[5].quantity").value(7));
@@ -166,6 +178,23 @@ class BatchHistoryApiTest {
                 .andExpect(jsonPath("$[0].action").value("LOGGED"))
                 .andExpect(jsonPath("$[1].action").value("SOLD"))
                 .andExpect(jsonPath("$[1].quantity").value(2));
+    }
+
+    @Test
+    void expiredStockPulledInTheMorningIsMarkedAsDoneByShelfLife() throws Exception {
+        // Expired five days before the fixed clock's day, so the morning pull takes it.
+        Batch expired = batches.save(new Batch(zmarket, milk, dayton, LocalDate.parse("2026-11-20"), 5, 100));
+        Location store = locations.findByMerchantIdAndId(zmarket, dayton).orElseThrow();
+
+        int pulled = puller.pull(store, puller.expired(store, store.today(clock)));
+
+        org.assertj.core.api.Assertions.assertThat(pulled).isEqualTo(1);
+        history(zmarket, expired.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].action").value("WASTED"))
+                .andExpect(jsonPath("$[0].quantity").value(5))
+                .andExpect(jsonPath("$[0].source").value("AUTO"));
     }
 
     @Test

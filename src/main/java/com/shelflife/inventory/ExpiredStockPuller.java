@@ -104,7 +104,7 @@ public class ExpiredStockPuller {
         }
         Instant now = clock.instant();
         waste.save(batch.recordWaste(quantity, now));
-        events.save(BatchEvent.moved(batch, BatchAction.WASTED, quantity, now));
+        events.save(BatchEvent.moved(batch, BatchAction.WASTED, quantity, BatchEventSource.AUTO, now));
         batches.save(batch);
         return true;
     }
