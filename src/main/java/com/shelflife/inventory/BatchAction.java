@@ -7,5 +7,7 @@ public enum BatchAction {
     MARKED_DOWN,
     SOLD_OUT,
     WASTED,
-    EXPIRY_CORRECTED
+    EXPIRY_CORRECTED,
+    /** Units a customer returned in Square, put back on the batch. */
+    RETURNED
 }

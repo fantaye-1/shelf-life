@@ -7,6 +7,10 @@ import com.shelflife.TestcontainersConfiguration;
 import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.inventory.Batch;
+import com.shelflife.inventory.BatchAction;
+import com.shelflife.inventory.BatchEvent;
+import com.shelflife.inventory.BatchEventRepository;
+import com.shelflife.inventory.BatchEventSource;
 import com.shelflife.inventory.BatchRepository;
 import com.shelflife.square.SquareApi.SquareLocation;
 import com.shelflife.square.SquareApi.SquareVariation;
@@ -41,6 +45,9 @@ class SquareExpirySyncTest {
     @Autowired
     private BatchRepository batches;
 
+    @Autowired
+    private BatchEventRepository events;
+
     @BeforeEach
     void setUp() {
         square.reset("ML-" + UUID.randomUUID());
@@ -58,6 +65,20 @@ class SquareExpirySyncTest {
                 .extracting(Batch::getExpiresOn, Batch::getQuantityReceived, Batch::getQuantityRemaining)
                 .containsExactly(tuple(LocalDate.of(2026, 12, 10), 12, 12));
         assertThat(milkItem(merchantId).getSquareExpiresOn()).isEqualTo(LocalDate.of(2026, 12, 10));
+    }
+
+    @Test
+    void aBatchFromASquareDateIsLoggedInItsHistoryAsComingFromSquare() {
+        square.variations.add(milk("12/10/2026"));
+        square.stock("L-1", "V-milk", 7);
+
+        UUID merchantId = sync.sync().merchantId();
+        sync.sync();
+
+        UUID batchId = batchesOf(merchantId).get(0).getId();
+        assertThat(events.findAllByMerchantIdAndBatchIdOrderBySeqAsc(merchantId, batchId))
+                .extracting(BatchEvent::getAction, BatchEvent::getQuantity, BatchEvent::getSource)
+                .containsExactly(tuple(BatchAction.LOGGED, 7, BatchEventSource.SQUARE));
     }
 
     @Test

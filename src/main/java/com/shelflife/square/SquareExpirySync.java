@@ -3,6 +3,9 @@ package com.shelflife.square;
 import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.inventory.Batch;
+import com.shelflife.inventory.BatchAction;
+import com.shelflife.inventory.BatchEvent;
+import com.shelflife.inventory.BatchEventRepository;
 import com.shelflife.inventory.BatchRepository;
 import com.shelflife.inventory.BatchStatus;
 import com.shelflife.square.SquareApi.SquareVariation;
@@ -10,6 +13,7 @@ import com.shelflife.store.Location;
 import com.shelflife.store.LocationRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,7 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Each date is acted on once: the item remembers the last date it saw. Clearing the field in
  * Square changes nothing. Units sold by weight (fractions) are rounded down. The batch takes the
- * item's unit cost from Square, so the dollars at risk are known.
+ * item's unit cost from Square, so the dollars at risk are known. Each batch added this way is
+ * written to its history as {@code LOGGED} with source {@code SQUARE}.
  */
 @Service
 public class SquareExpirySync {
@@ -42,13 +47,17 @@ public class SquareExpirySync {
     private final ItemRepository items;
     private final LocationRepository locations;
     private final BatchRepository batches;
+    private final BatchEventRepository events;
+    private final Clock clock;
 
     public SquareExpirySync(SquareApi square, ItemRepository items, LocationRepository locations,
-            BatchRepository batches) {
+            BatchRepository batches, BatchEventRepository events, Clock clock) {
         this.square = square;
         this.items = items;
         this.locations = locations;
         this.batches = batches;
+        this.events = events;
+        this.clock = clock;
     }
 
     /** What one run did. */
@@ -102,8 +111,9 @@ public class SquareExpirySync {
                         .stream().mapToInt(Batch::getQuantityRemaining).sum();
                 int untracked = onHand - inBatches;
                 if (untracked > 0) {
-                    batches.save(new Batch(merchantId, item.getId(), location.getId(), dates.get(entry.getKey()),
-                            untracked, costs.get(entry.getKey())));
+                    Batch batch = batches.save(new Batch(merchantId, item.getId(), location.getId(),
+                            dates.get(entry.getKey()), untracked, costs.get(entry.getKey())));
+                    events.save(BatchEvent.fromSquare(batch, BatchAction.LOGGED, untracked, clock.instant()));
                     batchesAdded++;
                     unitsAdded += untracked;
                 }

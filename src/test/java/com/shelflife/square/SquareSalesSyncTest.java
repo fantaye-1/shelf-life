@@ -1,10 +1,15 @@
 package com.shelflife.square;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.shelflife.TestcontainersConfiguration;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.inventory.Batch;
+import com.shelflife.inventory.BatchAction;
+import com.shelflife.inventory.BatchEvent;
+import com.shelflife.inventory.BatchEventRepository;
+import com.shelflife.inventory.BatchEventSource;
 import com.shelflife.inventory.BatchRepository;
 import com.shelflife.inventory.BatchStatus;
 import com.shelflife.square.SquareApi.SquareLineItem;
@@ -17,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +56,9 @@ class SquareSalesSyncTest {
 
     @Autowired
     private BatchRepository batches;
+
+    @Autowired
+    private BatchEventRepository events;
 
     private UUID merchantId;
     private UUID store;
@@ -211,6 +220,42 @@ class SquareSalesSyncTest {
     }
 
     @Test
+    void salesAndReturnsAreKeptInEachBatchsHistoryOnce() {
+        sales.sync();
+        UUID sooner = batch(kolo, store, 3, 3);
+        UUID later = batch(kolo, store, 10, 5);
+        Instant soldAt = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MILLIS);
+        sell("O-sale", "L-catalpa", soldAt, line("u1", "V-kolo", "4"));
+        sales.sync();
+        Instant returnedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        giveBack("O-ret", "L-catalpa", returnedAt, returned("O-sale", "u1", "V-kolo", "1"));
+        sales.sync();
+        // Both orders are read again within the overlap, and must not be written twice.
+        sales.sync();
+
+        assertThat(history(sooner))
+                .extracting(BatchEvent::getAction, BatchEvent::getQuantity, BatchEvent::getSource,
+                        BatchEvent::getRecordedAt)
+                .containsExactly(
+                        tuple(BatchAction.SOLD, 3, BatchEventSource.SQUARE, soldAt),
+                        tuple(BatchAction.RETURNED, 1, BatchEventSource.SQUARE, returnedAt));
+        assertThat(history(later))
+                .extracting(BatchEvent::getAction, BatchEvent::getQuantity, BatchEvent::getSource)
+                .containsExactly(tuple(BatchAction.SOLD, 1, BatchEventSource.SQUARE));
+    }
+
+    @Test
+    void salesWithoutABatchLeaveNoHistory() {
+        sales.sync();
+        UUID other = batch(milk, store, 5, 2);
+        sell("O-none", "L-catalpa", Instant.now(), line("V-kolo", "2"), line("V-milk", "0.5"));
+
+        sales.sync();
+
+        assertThat(history(other)).isEmpty();
+    }
+
+    @Test
     void onlyWholePositiveQuantitiesCount() {
         assertThat(SquareSalesSync.wholeUnits(new BigDecimal("2.000"))).isEqualTo(2);
         assertThat(SquareSalesSync.wholeUnits(new BigDecimal("0.5"))).isNull();
@@ -246,6 +291,10 @@ class SquareSalesSyncTest {
     private SquareReturnLine returned(String saleOrderId, String lineUid, String variationId, String quantity) {
         return new SquareReturnLine(saleOrderId == null ? null : saleOrderId + "-" + merchantId, lineUid,
                 variationId, new BigDecimal(quantity));
+    }
+
+    private List<BatchEvent> history(UUID batch) {
+        return events.findAllByMerchantIdAndBatchIdOrderBySeqAsc(merchantId, batch);
     }
 
     private int remaining(UUID batch) {

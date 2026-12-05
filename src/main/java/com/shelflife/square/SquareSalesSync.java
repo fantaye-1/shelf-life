@@ -3,6 +3,9 @@ package com.shelflife.square;
 import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.inventory.Batch;
+import com.shelflife.inventory.BatchAction;
+import com.shelflife.inventory.BatchEvent;
+import com.shelflife.inventory.BatchEventRepository;
 import com.shelflife.inventory.BatchRepository;
 import com.shelflife.inventory.BatchStatus;
 import com.shelflife.square.SquareApi.SquareLineItem;
@@ -39,6 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  * early), never more than the sale took from each. A sold-out batch reopens; a batch thrown away
  * since takes nothing back. Returns of sales ShelfLife never applied (made before counting started,
  * or of items without batches) change nothing.
+ *
+ * <p>Every sale and return applied to a batch is written to the batch's history (source
+ * {@code SQUARE}, time = when the Square order closed) in the same transaction.
  */
 @Service
 public class SquareSalesSync {
@@ -55,16 +61,19 @@ public class SquareSalesSync {
     private final LocationRepository locations;
     private final ItemRepository items;
     private final BatchRepository batches;
+    private final BatchEventRepository events;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     public SquareSalesSync(SquareApi square, MerchantRepository merchants, LocationRepository locations,
-            ItemRepository items, BatchRepository batches, JdbcTemplate jdbc, Clock clock) {
+            ItemRepository items, BatchRepository batches, BatchEventRepository events, JdbcTemplate jdbc,
+            Clock clock) {
         this.square = square;
         this.merchants = merchants;
         this.locations = locations;
         this.items = items;
         this.batches = batches;
+        this.events = events;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -133,10 +142,10 @@ public class SquareSalesSync {
             }
             tally.orders++;
             for (SquareLineItem line : order.lineItems()) {
-                applySale(merchantId, location, order.id(), line, tally);
+                applySale(merchantId, location, order, line, tally);
             }
             for (SquareReturnLine line : order.returns()) {
-                applyReturn(merchantId, line, tally);
+                applyReturn(merchantId, order, line, tally);
             }
         }
         // The next run re-reads from OVERLAP before now, so an order Square indexes a little late is still
@@ -153,7 +162,8 @@ public class SquareSalesSync {
         return result;
     }
 
-    private void applySale(UUID merchantId, Location location, String orderId, SquareLineItem line, Tally tally) {
+    private void applySale(UUID merchantId, Location location, SquareOrder order, SquareLineItem line,
+            Tally tally) {
         Integer units = wholeUnits(line.quantity());
         Item item = line.variationId() == null ? null
                 : items.findByMerchantIdAndSquareVariationId(merchantId, line.variationId()).orElse(null);
@@ -169,6 +179,7 @@ public class SquareSalesSync {
             }
             int take = Math.min(left, batch.getQuantityRemaining());
             batch.recordSale(take);
+            events.save(BatchEvent.fromSquare(batch, BatchAction.SOLD, take, order.closedAt()));
             left -= take;
             tally.applied += take;
             if (batch.getStatus() == BatchStatus.SOLD_OUT) {
@@ -182,7 +193,7 @@ public class SquareSalesSync {
                         values (?, ?, ?, ?, ?)
                         on conflict (merchant_id, square_order_id, square_line_uid, batch_id)
                         do update set quantity = square_sale_allocation.quantity + excluded.quantity""",
-                        merchantId, orderId, line.uid(), batch.getId(), take);
+                        merchantId, order.id(), line.uid(), batch.getId(), take);
             }
         }
         tally.untracked += left;
@@ -192,7 +203,7 @@ public class SquareSalesSync {
     private record Allocation(UUID batchId, int returnable) {
     }
 
-    private void applyReturn(UUID merchantId, SquareReturnLine line, Tally tally) {
+    private void applyReturn(UUID merchantId, SquareOrder order, SquareReturnLine line, Tally tally) {
         Integer units = wholeUnits(line.quantity());
         if (units == null) {
             tally.skipped++;
@@ -226,6 +237,7 @@ public class SquareSalesSync {
                 continue;
             }
             batch.recordReturn(give);
+            events.save(BatchEvent.fromSquare(batch, BatchAction.RETURNED, give, order.closedAt()));
             jdbc.update("""
                     update square_sale_allocation set quantity_returned = quantity_returned + ?
                     where merchant_id = ? and square_order_id = ? and square_line_uid = ? and batch_id = ?""",
