@@ -1,8 +1,9 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
-import { ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLocation } from '../core/api.models';
+import { BatchHistoryEvent, ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLocation } from '../core/api.models';
 import { BatchAction, actionDoneMessage, parseActionQuantity } from '../core/batch-actions';
+import { describeBatchEvent, formatEventTime } from '../core/batch-history';
 import { CentsPipe, ExpiryLabelPipe } from '../core/format';
 import { MerchantStore } from '../core/merchant.store';
 import { ShelfApi, errorMessage } from '../core/shelf-api.service';
@@ -50,6 +51,17 @@ export class ExpiringComponent implements OnInit {
   readonly actionError = signal<string | null>(null);
   /** Confirmation of the last recorded action, shown above the list. */
   readonly done = signal<string | null>(null);
+
+  /** History of the batch whose panel is open: null until asked for, then its entries newest first. */
+  readonly history = signal<BatchHistoryEvent[] | null>(null);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal<string | null>(null);
+  protected readonly describeEvent = describeBatchEvent;
+
+  /** The open store's time zone, so history times read on the store's clock. */
+  readonly storeTimeZone = computed(
+    () => this.locations().find((l) => l.id === this.locationId())?.timezone ?? null,
+  );
 
   readonly groups = computed<WindowGroup[]>(() => {
     const report = this.report();
@@ -132,11 +144,45 @@ export class ExpiringComponent implements OnInit {
     this.openBatchId.set(batch.batchId);
     this.actionQuantity.set(String(batch.quantityRemaining));
     this.actionError.set(null);
+    this.clearHistory();
   }
 
   closeActions(): void {
     this.openBatchId.set(null);
     this.actionError.set(null);
+    this.clearHistory();
+  }
+
+  /** Loads what happened to the open batch (sales, returns, waste, date fixes), newest first. */
+  showHistory(batch: ExpiringBatch): void {
+    if (this.historyLoading() || this.openBatchId() !== batch.batchId) {
+      return;
+    }
+    this.historyLoading.set(true);
+    this.historyError.set(null);
+    this.api.batchHistory(batch.batchId).subscribe({
+      next: (events) => {
+        if (this.openBatchId() === batch.batchId) {
+          this.history.set([...events].reverse());
+        }
+        this.historyLoading.set(false);
+      },
+      error: (err) => {
+        if (this.openBatchId() === batch.batchId) {
+          this.historyError.set(errorMessage(err));
+        }
+        this.historyLoading.set(false);
+      },
+    });
+  }
+
+  eventTime(event: BatchHistoryEvent): string {
+    return formatEventTime(event.recordedAt, this.storeTimeZone());
+  }
+
+  private clearHistory(): void {
+    this.history.set(null);
+    this.historyError.set(null);
   }
 
   /** Records an action, then reloads the list so totals and groups match the server. */
