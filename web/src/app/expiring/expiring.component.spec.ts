@@ -265,5 +265,65 @@ describe('ExpiringComponent', () => {
       expect(el(fixture).querySelector('.actions')?.textContent).toContain('can no longer change');
       expect(fixture.componentInstance.actionBusy()).toBeFalse();
     });
+
+    it("shows the batch's history newest first, on the store's clock", () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      button(fixture, 'Show history').click();
+      const req = backend.expectOne('/api/batches/c1/history');
+      expect(req.request.method).toBe('GET');
+      expect(req.request.headers.get('X-Merchant-Id')).toBe(MERCHANT);
+      req.flush([
+        { action: 'LOGGED', quantity: 6, expiresOnBefore: null, expiresOnAfter: null,
+          recordedAt: '2026-11-20T14:00:00Z', source: 'APP' },
+        { action: 'SOLD', quantity: 3, expiresOnBefore: null, expiresOnAfter: null,
+          recordedAt: '2026-11-26T03:30:00Z', source: 'SQUARE' },
+      ]);
+      fixture.detectChanges();
+
+      const rows = Array.from(el(fixture).querySelectorAll('.history li'))
+        .map((li) => `${li.querySelector('time')?.textContent} | ${li.querySelector('span')?.textContent}`);
+      expect(rows).toEqual(['Nov 25, 10:30 PM | Sold 3 units in Square', 'Nov 20, 9:00 AM | Logged 6 units']);
+      expect(() => button(fixture, 'Show history')).toThrow();
+    });
+
+    it('says when a batch has no history and clears it when the panel closes', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      button(fixture, 'Show history').click();
+      backend.expectOne('/api/batches/c1/history').flush([]);
+      fixture.detectChanges();
+      expect(el(fixture).querySelector('.history')?.textContent).toContain('Nothing recorded yet.');
+
+      button(fixture, 'Close').click();
+      fixture.detectChanges();
+      openFirst(fixture);
+      expect(el(fixture).querySelector('.history')).toBeNull();
+      expect(button(fixture, 'Show history')).toBeTruthy();
+    });
+
+    it('shows a history error in the panel', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      button(fixture, 'Show history').click();
+      backend.expectOne('/api/batches/c1/history').flush(
+        { title: 'Not Found', detail: 'Batch not found' },
+        { status: 404, statusText: 'Not Found' },
+      );
+      fixture.detectChanges();
+      expect(el(fixture).querySelector('.actions')?.textContent).toContain('Batch not found');
+      expect(button(fixture, 'Show history').disabled).toBeFalse();
+    });
+
+    it('drops a history answer that arrives after the panel closed', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      button(fixture, 'Show history').click();
+      const req = backend.expectOne('/api/batches/c1/history');
+      fixture.componentInstance.closeActions();
+      req.flush([{ action: 'MARKED_DOWN', quantity: null, expiresOnBefore: null, expiresOnAfter: null,
+        recordedAt: '2026-11-24T15:00:00Z', source: 'APP' }]);
+      expect(fixture.componentInstance.history()).toBeNull();
+    });
   });
 });

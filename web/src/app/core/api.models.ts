@@ -77,6 +77,26 @@ export interface Batch {
   createdAt: string;
 }
 
+/** What happened to a batch, as kept in its history. */
+export type BatchHistoryAction =
+  | 'LOGGED' | 'SOLD' | 'MARKED_DOWN' | 'SOLD_OUT' | 'WASTED' | 'EXPIRY_CORRECTED' | 'RETURNED';
+
+/** Who made a change: someone in the app, the Square sync, or ShelfLife's own schedule. */
+export type BatchHistorySource = 'APP' | 'SQUARE' | 'AUTO';
+
+/**
+ * One entry of a batch's history, oldest first from the API. `quantity` is the units moved (null for
+ * a markdown or a date fix); the two dates are set only for `EXPIRY_CORRECTED`.
+ */
+export interface BatchHistoryEvent {
+  action: BatchHistoryAction;
+  quantity: number | null;
+  expiresOnBefore: string | null;
+  expiresOnAfter: string | null;
+  recordedAt: string;
+  source: BatchHistorySource;
+}
+
 /** One waste record. `lossCents` is null when the batch had no unit cost (unknown, not zero). */
 export interface WasteRecord {
   id: string;

@@ -112,6 +112,30 @@
                   @if (actionError()) {
                     <p class="error" role="alert">{{ actionError() }}</p>
                   }
+                  @if (history(); as events) {
+                    <section class="history" aria-label="History">
+                      <h3>History</h3>
+                      @if (events.length === 0) {
+                        <p class="muted">Nothing recorded yet.</p>
+                      } @else {
+                        <ol>
+                          @for (e of events; track $index) {
+                            <li>
+                              <time [attr.datetime]="e.recordedAt">{{ eventTime(e) }}</time>
+                              <span>{{ describeEvent(e) }}</span>
+                            </li>
+                          }
+                        </ol>
+                      }
+                    </section>
+                  } @else {
+                    <button type="button" class="link" [disabled]="historyLoading()" (click)="showHistory(b)">
+                      {{ historyLoading() ? 'Loading history…' : 'Show history' }}
+                    </button>
+                  }
+                  @if (historyError()) {
+                    <p class="error" role="alert">{{ historyError() }}</p>
+                  }
                 </div>
               }
             </li>
