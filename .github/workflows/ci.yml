@@ -42,6 +42,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci --no-audit --no-fund
+      - name: No critical vulnerabilities in what ships to the browser
+        run: npm audit --omit=dev --audit-level=critical
       - name: Unit tests
         run: npm run test:ci
       - name: Production build
