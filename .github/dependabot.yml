@@ -28,6 +28,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Angular pins these to a narrow range (Angular 19: TypeScript >=5.5 <5.9,
+      # zone.js ~0.15). Newer minors break `npm ci` with ERESOLVE, so they move
+      # only together with an Angular upgrade, never on their own.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "zone.js"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
