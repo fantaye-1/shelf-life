@@ -49,32 +49,6 @@ jobs:
       - name: Production build
         run: npm run build
 
-  dependencies:
-    # Sends the full Maven dependency tree (Spring Boot's managed versions included) to GitHub, so
-    # Dependabot alerts and the review below see Tomcat, Jackson and the rest, not just the pom's lines.
-    # On PRs, fails when the change adds a dependency with a known critical vulnerability.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # needed to submit the dependency graph
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
-      - name: Submit Maven dependency graph
-        # Dependabot's PRs get a read-only token, so they rely on the review of npm and Actions changes only.
-        if: github.actor != 'dependabot[bot]'
-        uses: advanced-security/maven-dependency-submission-action@v4
-      - name: Review dependency changes
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: critical
-          retry-on-snapshot-warnings: true
-
   compose:
     # The one-command local run (M5): build all images, start the stack, and check the web app and its /api proxy answer.
     runs-on: ubuntu-latest

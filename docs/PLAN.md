@@ -179,7 +179,8 @@ Rules:
   - [x] Slice 2a: **changes ShelfLife makes on its own go in the same log** (V8): Square sales (`SOLD`) and returns (new `RETURNED`) for each batch they touched, timed when the Square order closed and written once even when an order is read again; batches started from a Square expiration date (`LOGGED`); and expired stock pulled in the morning (`WASTED`). Each entry has a `source`: `APP` (someone in the app), `SQUARE` (the Square sync) or `AUTO` (ShelfLife's own schedule). Older entries stay `APP`.
   - [ ] Slice 2b: who did it, once there is a login.
   - [x] Slice 2c: **batch history in the web app**. Each batch's Update panel on the expiring list has **Show history**, which lists that batch's log newest first in plain words (logged, sold, sold or returned in Square, marked down, sold out with the units left, thrown away, pulled as expired by the morning job, expiry date changed) with times on the store's own clock, not the phone's. The history clears when the panel closes, and an answer that arrives after it closed is dropped. Unit tests for the wording, the store-clock times and the screen.
-  - [x] Slice 3: **dependency checks**. Dependabot opens weekly grouped PRs for Maven, npm, GitHub Actions and the Docker base images (minor and patch only; majors are planned PRs, and Java stays on 17). CI submits the full Maven dependency tree to GitHub so alerts cover Spring Boot's managed libraries, fails a PR that adds a dependency with a known critical vulnerability (dependency review), and fails the web build on a critical advisory in what ships to the browser (`npm audit --omit=dev`).
+  - [x] Slice 3: **dependency checks**. Dependabot opens weekly grouped PRs for Maven, npm, GitHub Actions and the Docker base images (minor and patch only; majors are planned PRs, and Java stays on 17). The web CI job fails on a critical advisory in what ships to the browser (`npm audit --omit=dev --audit-level=critical`).
+  - [ ] Slice 3b: once Abrham turns on the dependency graph, CI submits the full Maven tree (Spring Boot's managed libraries included) and runs GitHub's dependency review, failing a PR that adds a dependency with a known critical vulnerability.
   - [ ] Slice 4: upgrade the web app off Angular 19, which has open high-severity advisories fixed only in Angular 20 and later.
 - [ ] **M9: Billing (code only).** Plans, trial, subscription status; the provider account is set up by Abrham.
 - [ ] **M10: Launch.** Production deploy, monitoring, backups, Square App Marketplace listing, onboarding guide.
@@ -191,6 +192,7 @@ These need a real person: accounts, money or legal decisions.
 
 | When | What | Why |
 |---|---|---|
+| Now (M8 slice 3b) | Turn on **Dependency graph**, **Dependabot alerts** and **Dependabot security updates** in the repo's Settings → Code security | Security alerts for our libraries; the CI dependency review needs the graph |
 | Before M6 | Free **Square Developer account**, plus an app with sandbox credentials | Square OAuth and API testing |
 | Before M10 | **Hosting** (for example Render, Fly.io or a small VPS; about $5–20/month) | Run the app |
 | Before M10 | **Domain name** | Professional URL and email |
