@@ -117,7 +117,7 @@ Each store with a `digestEmail` gets one plain-text email per day once its own l
 
 ## Planned stack
 
-Java 17 · Spring Boot 3 · PostgreSQL + Flyway · Angular 19 · Docker · GitHub Actions · Square API
+Java 17 · Spring Boot 3 · PostgreSQL + Flyway · Angular 20 · Docker · GitHub Actions · Square API
 
 ## Author
 
