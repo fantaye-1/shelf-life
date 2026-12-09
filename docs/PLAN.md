@@ -182,7 +182,8 @@ Rules:
   - [x] Slice 3: **dependency checks**. Dependabot opens weekly grouped PRs for Maven, npm, GitHub Actions and the Docker base images (minor and patch only; majors are planned PRs, and Java stays on 17). The web CI job fails on a critical advisory in what ships to the browser (`npm audit --omit=dev --audit-level=critical`).
   - [ ] Slice 3b: once Abrham turns on the dependency graph, CI submits the full Maven tree (Spring Boot's managed libraries included) and runs GitHub's dependency review, failing a PR that adds a dependency with a known critical vulnerability.
   - [x] Slice 4a: **web app on Angular 20** (`ng update` 19 → 20.3, TypeScript 5.9, zone.js stays 0.15). Clears the high-severity Angular advisories (XSS through sanitization bypasses, hydration DOM clobbering): `npm audit --omit=dev` now finds nothing. No app code changes were needed; all unit tests and the production build pass.
-  - [ ] Slice 4b: move on to Angular 21, since Angular 20's long-term support ends in late 2026.
+  - [x] Slice 4b: **web app on Angular 21** (`ng update` 20 → 21.2, TypeScript stays 5.9, zone.js stays 0.15). Angular 20's long-term support ends in late 2026; 21 is supported into 2027. The update's migrations found nothing to change in the app; all unit tests and the production build pass, and `npm audit --omit=dev` finds nothing.
+  - [ ] Slice 4c: move on to Angular 22 (the current major) before Angular 21's long-term support ends in 2027.
 - [ ] **M9: Billing (code only).** Plans, trial, subscription status; the provider account is set up by Abrham.
 - [ ] **M10: Launch.** Production deploy, monitoring, backups, Square App Marketplace listing, onboarding guide.
 - [ ] **Pilot.** Two weeks of real use at Zmarket23, fixing what the shelf teaches us.
