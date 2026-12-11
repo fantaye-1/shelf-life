@@ -28,8 +28,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # Angular pins these to a narrow range (Angular 20: TypeScript >=5.8 <6.0,
-      # zone.js ~0.15). Newer minors break `npm ci` with ERESOLVE, so they move
+      # Angular pins these to a narrow range (Angular 22: TypeScript >=6.0 <6.1,
+      # zone.js ~0.15 or ~0.16). Newer minors break `npm ci` with ERESOLVE, so they move
       # only together with an Angular upgrade, never on their own.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-minor"]

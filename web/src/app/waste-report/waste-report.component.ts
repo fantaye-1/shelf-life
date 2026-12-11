@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StoreLocation, WasteReport } from '../core/api.models';
 import { CentsPipe } from '../core/format';
@@ -11,6 +11,7 @@ import { MonthBar, REPORT_MONTH_OPTIONS, monthBars, monthLabel, noWaste, shownLo
   selector: 'sl-waste-report',
   imports: [RouterLink, CentsPipe],
   templateUrl: './waste-report.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './waste-report.component.css',
 })
 export class WasteReportComponent implements OnInit {
