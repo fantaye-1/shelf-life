@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, inject, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { Item, StoreLocation } from '../core/api.models';
@@ -19,6 +19,7 @@ interface LoggedBatch {
   selector: 'sl-batch-entry',
   imports: [RouterLink, CentsPipe],
   templateUrl: './batch-entry.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './batch-entry.component.css',
 })
 export class BatchEntryComponent implements OnInit {

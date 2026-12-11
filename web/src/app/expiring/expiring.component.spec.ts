@@ -1,4 +1,4 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -48,7 +48,7 @@ describe('ExpiringComponent', () => {
       imports: [ExpiringComponent],
       providers: [
         provideRouter([]),
-        provideHttpClient(withInterceptors([merchantInterceptor])),
+        provideHttpClient(withXhr(), withInterceptors([merchantInterceptor])),
         provideHttpClientTesting(),
       ],
     });

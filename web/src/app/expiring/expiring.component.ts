@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
 import { BatchHistoryEvent, ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLocation } from '../core/api.models';
@@ -29,6 +29,7 @@ export const LOOK_AHEAD_OPTIONS = [3, 7, 14, 30] as const;
   selector: 'sl-expiring',
   imports: [RouterLink, CentsPipe, ExpiryLabelPipe],
   templateUrl: './expiring.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './expiring.component.css',
 })
 export class ExpiringComponent implements OnInit {

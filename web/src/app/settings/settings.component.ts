@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MerchantStore } from '../core/merchant.store';
 
 /** Temporary until app login (M8): which store this browser works for. */
@@ -26,6 +26,7 @@ import { MerchantStore } from '../core/merchant.store';
       <p role="status">{{ message() }}</p>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     form { display: flex; flex-direction: column; gap: 12px; max-width: 28rem; }
     label { display: flex; flex-direction: column; gap: 4px; }
