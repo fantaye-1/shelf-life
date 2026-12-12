@@ -33,11 +33,11 @@ describe('merchantInterceptor', () => {
   it('never sends the store id to another host', () => {
     TestBed.inject(MerchantStore).set(ID);
     http.get('https://example.com/api/items').subscribe();
-    expect(backend.expectOne('https://example.com/api/items').request.headers.has('X-Merchant-Id')).toBeFalse();
+    expect(backend.expectOne('https://example.com/api/items').request.headers.has('X-Merchant-Id')).toBe(false);
   });
 
   it('sends no header when no store is set', () => {
     http.get('/api/items').subscribe();
-    expect(backend.expectOne('/api/items').request.headers.has('X-Merchant-Id')).toBeFalse();
+    expect(backend.expectOne('/api/items').request.headers.has('X-Merchant-Id')).toBe(false);
   });
 });

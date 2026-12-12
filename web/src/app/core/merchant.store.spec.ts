@@ -13,7 +13,7 @@ describe('MerchantStore', () => {
 
   it('saves a valid id, trimmed and lower-cased, and keeps it for the next visit', () => {
     const store = TestBed.inject(MerchantStore);
-    expect(store.set(`  ${ID.toUpperCase()} `)).toBeTrue();
+    expect(store.set(`  ${ID.toUpperCase()} `)).toBe(true);
     expect(store.merchantId()).toBe(ID);
     expect(localStorage.getItem('shelflife.merchantId')).toBe(ID);
   });
@@ -21,7 +21,7 @@ describe('MerchantStore', () => {
   it('rejects text that is not an id and keeps the old one', () => {
     const store = TestBed.inject(MerchantStore);
     store.set(ID);
-    expect(store.set('zmarket23')).toBeFalse();
+    expect(store.set('zmarket23')).toBe(false);
     expect(store.merchantId()).toBe(ID);
   });
 

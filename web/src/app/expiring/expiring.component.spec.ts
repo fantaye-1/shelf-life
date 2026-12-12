@@ -263,7 +263,7 @@ describe('ExpiringComponent', () => {
       );
       fixture.detectChanges();
       expect(el(fixture).querySelector('.actions')?.textContent).toContain('can no longer change');
-      expect(fixture.componentInstance.actionBusy()).toBeFalse();
+      expect(fixture.componentInstance.actionBusy()).toBe(false);
     });
 
     it("shows the batch's history newest first, on the store's clock", () => {
@@ -312,7 +312,7 @@ describe('ExpiringComponent', () => {
       );
       fixture.detectChanges();
       expect(el(fixture).querySelector('.actions')?.textContent).toContain('Batch not found');
-      expect(button(fixture, 'Show history').disabled).toBeFalse();
+      expect(button(fixture, 'Show history').disabled).toBe(false);
     });
 
     it('drops a history answer that arrives after the panel closed', () => {
