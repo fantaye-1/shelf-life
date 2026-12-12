@@ -26,7 +26,7 @@ jobs:
         run: ./mvnw -B verify
 
   web:
-    # Angular web app: unit tests in headless Chrome, then a production build.
+    # Angular web app: unit tests with Vitest (jsdom), then a production build.
     runs-on: ubuntu-latest
     defaults:
       run:

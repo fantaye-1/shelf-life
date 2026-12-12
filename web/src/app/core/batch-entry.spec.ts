@@ -26,7 +26,7 @@ describe('parseDollarsToCents', () => {
 
   it('rejects anything that is not a price', () => {
     for (const bad of ['abc', '-1', '1.234', '1.2.3', '.', '$', '1e3', '12345678']) {
-      expect(parseDollarsToCents(bad)).withContext(bad).toBeUndefined();
+      expect(parseDollarsToCents(bad), bad).toBeUndefined();
     }
   });
 });
@@ -41,12 +41,12 @@ describe('barcodes', () => {
   });
 
   it('checks the GTIN check digit', () => {
-    expect(isValidGtin('012345678905')).toBeTrue(); // UPC-A
-    expect(isValidGtin('4006381333931')).toBeTrue(); // EAN-13
-    expect(isValidGtin('96385074')).toBeTrue(); // EAN-8
-    expect(isValidGtin('10012345678902')).toBeTrue(); // GTIN-14
-    expect(isValidGtin('012345678904')).toBeFalse();
-    expect(isValidGtin('1234567890')).toBeFalse(); // 10 digits is no GTIN
+    expect(isValidGtin('012345678905')).toBe(true); // UPC-A
+    expect(isValidGtin('4006381333931')).toBe(true); // EAN-13
+    expect(isValidGtin('96385074')).toBe(true); // EAN-8
+    expect(isValidGtin('10012345678902')).toBe(true); // GTIN-14
+    expect(isValidGtin('012345678904')).toBe(false);
+    expect(isValidGtin('1234567890')).toBe(false); // 10 digits is no GTIN
   });
 });
 
@@ -89,7 +89,7 @@ describe('validateBatchEntry', () => {
 
   it('lists every problem at once', () => {
     const result = validateBatchEntry({ itemId: null, locationId: null, expiresOn: '2026-02-30', quantity: '0', unitCost: 'x' });
-    expect(result.ok).toBeFalse();
+    expect(result.ok).toBe(false);
     expect(result.ok ? [] : result.errors).toEqual([
       'Pick a store.',
       'Pick an item.',
@@ -101,7 +101,7 @@ describe('validateBatchEntry', () => {
 
   it('rejects fractional, negative and oversized quantities', () => {
     for (const quantity of ['1.5', '-3', '', 'ten', '2147483648']) {
-      expect(validateBatchEntry({ ...good, quantity }).ok).withContext(quantity).toBeFalse();
+      expect(validateBatchEntry({ ...good, quantity }).ok, quantity).toBe(false);
     }
   });
 });

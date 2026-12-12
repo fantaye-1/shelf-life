@@ -77,7 +77,7 @@ The Angular app lives in [`web/`](web). You need **Node.js 22**. With the API ru
 cd web
 npm install
 npm start        # http://localhost:4200, /api calls are proxied to localhost:8080
-npm test         # unit tests in Chrome (CI runs them headless)
+npm test         # unit tests with Vitest (no browser needed); CI runs `npm run test:ci` once
 npm run build    # production build in web/dist/
 ```
 

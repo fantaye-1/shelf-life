@@ -188,6 +188,6 @@ describe('BatchEntryComponent', () => {
     expect(text(fixture)).toContain('Item not found');
     expect(c.selectedItem()).toEqual(MILK);
     expect(c.quantity()).toBe('5');
-    expect(c.saving()).toBeFalse();
+    expect(c.saving()).toBe(false);
   });
 });

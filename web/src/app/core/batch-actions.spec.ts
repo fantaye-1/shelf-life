@@ -8,7 +8,7 @@ describe('parseActionQuantity', () => {
 
   it('rejects zero, blanks, decimals and signs', () => {
     for (const bad of ['', '0', '1.5', '-2', '+2', 'two', '1e2']) {
-      expect(parseActionQuantity(bad, 5).ok).withContext(bad).toBeFalse();
+      expect(parseActionQuantity(bad, 5).ok, bad).toBe(false);
     }
   });
 
