@@ -1,4 +1,4 @@
-import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -45,7 +45,7 @@ describe('WasteReportComponent', () => {
       imports: [WasteReportComponent],
       providers: [
         provideRouter([]),
-        provideHttpClient(withXhr(), withInterceptors([merchantInterceptor])),
+        provideHttpClient(withInterceptors([merchantInterceptor])),
         provideHttpClientTesting(),
       ],
     });
