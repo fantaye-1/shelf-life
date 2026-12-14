@@ -84,6 +84,20 @@ jobs:
           done
           echo "Expected a problem+json 401 from the API, got $got"
           exit 1
+      - name: Too many requests get 429, then the app answers again
+        run: |
+          # 100 quick API calls: past the burst, nginx answers 429 with a problem+json body.
+          seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code} %{content_type}\n' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items > codes.txt
+          sort codes.txt | uniq -c
+          grep -q '^429 application/problem+json' codes.txt
+          # Password guessing is slowed down the same way.
+          seq 150 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -u "$APP_USERNAME:wrong-password-123" http://localhost:8080/ > guesses.txt
+          sort guesses.txt | uniq -c
+          grep -q '^429$' guesses.txt
+          sleep 15
+          curl -fsS -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/ | grep -q '<sl-root>'
+          got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items)
+          case "$got" in "401 application/problem+json"*) ;; *) echo "Expected the API's own 401 again, got $got"; exit 1;; esac
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color
