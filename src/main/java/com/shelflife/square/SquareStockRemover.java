@@ -9,7 +9,10 @@ import java.time.Clock;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Takes expired units out of Square's stock as waste, never more than Square has in stock. */
+/**
+ * Takes expired units out of Square's stock as waste, never more than Square has in stock. Items
+ * sold by weight are left alone.
+ */
 @Component
 class SquareStockRemover implements StockRemover {
 
@@ -27,7 +30,10 @@ class SquareStockRemover implements StockRemover {
     public int removeAsWaste(Item item, Location location, int quantity, String idempotencyKey) {
         String variationId = item.getSquareVariationId();
         String squareLocationId = location.getSquareLocationId();
-        if (!properties.isConfigured() || variationId == null || squareLocationId == null || quantity <= 0) {
+        // Batches count pieces; Square counts an item sold by weight in pounds or kilos, so taking
+        // "pieces" out of that stock would remove the wrong amount.
+        if (!properties.isConfigured() || variationId == null || squareLocationId == null || quantity <= 0
+                || item.isSoldByMeasure()) {
             return 0;
         }
         BigDecimal inStock = square.inStock(List.of(variationId), squareLocationId).get(variationId);

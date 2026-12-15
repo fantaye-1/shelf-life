@@ -142,6 +142,27 @@ class SquareSalesSyncTest {
     }
 
     @Test
+    void salesOfItemsSoldByWeightAreCountedApartAndNeverTakePiecesOffBatches() {
+        square.variations.add(new SquareVariation("V-beef", "Beef", "Regular", null, null, false, null, null,
+                new SquareApi.Measure("lb", 2)));
+        catalog.sync();
+        UUID beef = items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow().getId();
+        sales.sync();
+        UUID batch = batch(beef, store, 3, 5);
+        // "2" is two pounds, not two pieces.
+        sell("O-beef", "L-catalpa", Instant.now(), line("V-beef", "2"), line("V-beef", "1.25"), line("V-milk", "1"));
+
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.linesByMeasure()).isEqualTo(2);
+        assertThat(result.linesSkipped()).isZero();
+        assertThat(result.unitsApplied()).isZero();
+        assertThat(result.unitsUntracked()).isEqualTo(1);
+        assertThat(remaining(batch)).isEqualTo(5);
+        assertThat(history(batch)).isEmpty();
+    }
+
+    @Test
     void aReturnPutsUnitsBackOnTheBatchesTheSaleTookFromSoonestExpiryFirst() {
         sales.sync();
         UUID sooner = batch(kolo, store, 3, 3);

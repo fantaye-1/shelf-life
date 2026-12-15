@@ -111,6 +111,34 @@ class SquareCatalogSyncTest {
     }
 
     @Test
+    void anItemSoldByWeightInSquareIsMarkedWithItsUnitAndFollowsChanges() {
+        square.variations.add(new SquareVariation("V-beef", "Beef", "Regular", null, null, false, null, null,
+                new SquareApi.Measure("lb", 2)));
+        square.variations.add(new SquareVariation("V-milk", "Whole Milk", "Regular", null, null, false));
+        UUID merchantId = sync.sync().merchantId();
+
+        assertThat(items.findAllByMerchantIdOrderByNameAsc(merchantId))
+                .extracting(Item::getName, Item::getMeasureUnit, Item::getMeasurePrecision, Item::isSoldByMeasure)
+                .containsExactly(
+                        tuple("Beef", "lb", 2, true),
+                        tuple("Whole Milk", null, null, false));
+
+        // The store switches beef to kilos, then to packs sold by the piece.
+        square.variations.set(0, new SquareVariation("V-beef", "Beef", "Regular", null, null, false, null, null,
+                new SquareApi.Measure("kg", 3)));
+        assertThat(sync.sync().itemsUpdated()).isEqualTo(1);
+        assertThat(items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow())
+                .extracting(Item::getMeasureUnit, Item::getMeasurePrecision)
+                .containsExactly("kg", 3);
+
+        square.variations.set(0, new SquareVariation("V-beef", "Beef", "Regular", null, null, false));
+        assertThat(sync.sync().itemsUpdated()).isEqualTo(1);
+        assertThat(items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow().isSoldByMeasure())
+                .isFalse();
+        assertThat(sync.sync().itemsUpdated()).isZero();
+    }
+
+    @Test
     void anItemArchivedLaterInSquareIsKeptForItsBatches() {
         square.variations.add(new SquareVariation("V-1", "Seasonal cookies", "Regular", null, null, false));
         UUID merchantId = sync.sync().merchantId();

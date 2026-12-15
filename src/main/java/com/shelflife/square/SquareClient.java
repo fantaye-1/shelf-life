@@ -65,20 +65,92 @@ public class SquareClient implements SquareApi {
 
     @Override
     public List<SquareVariation> variations() {
-        List<SquareVariation> result = new ArrayList<>();
+        // Measurement units are catalog objects of their own and may come on any page, so every page
+        // is read before variations are matched to their units.
+        List<JsonNode> itemObjects = new ArrayList<>();
+        Map<String, Measure> measures = new LinkedHashMap<>();
         String cursor = null;
         for (int page = 0; page < MAX_PAGES; page++) {
-            String path = cursor == null ? "/v2/catalog/list?types=ITEM" : "/v2/catalog/list?types=ITEM&cursor={cursor}";
+            String path = cursor == null ? CATALOG_LIST : CATALOG_LIST + "&cursor={cursor}";
             JsonNode body = cursor == null ? get(path) : get(path, cursor);
             for (JsonNode object : body.path("objects")) {
-                addVariations(object, result);
+                String type = text(object, "type");
+                if ("ITEM".equals(type)) {
+                    itemObjects.add(object);
+                } else if ("MEASUREMENT_UNIT".equals(type) && text(object, "id") != null
+                        && !object.path("is_deleted").asBoolean(false)) {
+                    Measure measure = measure(object.path("measurement_unit_data"));
+                    if (measure != null) {
+                        measures.put(text(object, "id"), measure);
+                    }
+                }
             }
             cursor = text(body, "cursor");
             if (cursor == null) {
+                List<SquareVariation> result = new ArrayList<>();
+                for (JsonNode object : itemObjects) {
+                    addVariations(object, measures, result);
+                }
                 return result;
             }
         }
         throw new SquareApiException("Square catalog has more than " + MAX_PAGES + " pages; stopped paging");
+    }
+
+    static final String CATALOG_LIST = "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT";
+
+    /** Short labels for Square's common weight and volume units; other units get a readable name. */
+    private static final Map<String, String> UNIT_LABELS = Map.ofEntries(
+            Map.entry("IMPERIAL_POUND", "lb"),
+            Map.entry("IMPERIAL_WEIGHT_OUNCE", "oz"),
+            Map.entry("IMPERIAL_STONE", "st"),
+            Map.entry("METRIC_MILLIGRAM", "mg"),
+            Map.entry("METRIC_GRAM", "g"),
+            Map.entry("METRIC_KILOGRAM", "kg"),
+            Map.entry("GENERIC_FLUID_OUNCE", "fl oz"),
+            Map.entry("GENERIC_CUP", "cup"),
+            Map.entry("GENERIC_PINT", "pt"),
+            Map.entry("GENERIC_QUART", "qt"),
+            Map.entry("GENERIC_GALLON", "gal"),
+            Map.entry("METRIC_MILLILITER", "mL"),
+            Map.entry("METRIC_LITER", "L"));
+
+    /**
+     * The unit a measurement-unit object stands for, or null when it means "per piece" (Square's
+     * generic "unit") or can't be read.
+     */
+    static Measure measure(JsonNode unitData) {
+        JsonNode unit = unitData.path("measurement_unit");
+        String label = null;
+        JsonNode custom = unit.path("custom_unit");
+        if (!custom.isMissingNode() && !custom.isNull()) {
+            label = text(custom, "abbreviation");
+            if (label == null) {
+                label = text(custom, "name");
+            }
+        } else {
+            for (String field : List.of("weight_unit", "volume_unit", "length_unit", "area_unit", "time_unit")) {
+                String code = text(unit, field);
+                if (code != null) {
+                    label = UNIT_LABELS.getOrDefault(code, readable(code));
+                    break;
+                }
+            }
+        }
+        if (label == null) {
+            return null;
+        }
+        if (label.length() > 16) {
+            label = label.substring(0, 16).strip();
+        }
+        int precision = unitData.path("precision").canConvertToInt() ? unitData.path("precision").asInt() : 0;
+        return new Measure(label, Math.max(0, Math.min(5, precision)));
+    }
+
+    /** "METRIC_CENTIMETER" → "centimeter". */
+    private static String readable(String code) {
+        String name = code.replaceFirst("^(IMPERIAL|METRIC|GENERIC)_", "");
+        return name.toLowerCase().replace('_', ' ');
     }
 
     /** Key of the "Expiration date" field ShelfLife adds to the store's Square items. */
@@ -297,7 +369,7 @@ public class SquareClient implements SquareApi {
         }
     }
 
-    private static void addVariations(JsonNode object, List<SquareVariation> into) {
+    private static void addVariations(JsonNode object, Map<String, Measure> measures, List<SquareVariation> into) {
         if (!"ITEM".equals(text(object, "type")) || object.path("is_deleted").asBoolean(false)) {
             return;
         }
@@ -312,8 +384,10 @@ public class SquareClient implements SquareApi {
             }
             JsonNode data = variation.path("item_variation_data");
             String expiry = expiryText(variation);
+            String unitId = text(data, "measurement_unit_id");
             into.add(new SquareVariation(id, itemName, text(data, "name"), text(data, "sku"), text(data, "upc"),
-                    archived, expiry != null ? expiry : itemExpiry, unitCostCents(data)));
+                    archived, expiry != null ? expiry : itemExpiry, unitCostCents(data),
+                    unitId == null ? null : measures.get(unitId)));
         }
     }
 
