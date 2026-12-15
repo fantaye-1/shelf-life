@@ -51,6 +51,15 @@ class SquareStockRemoverTest {
     }
 
     @Test
+    void leavesStockSoldByWeightAlone() {
+        milk.sellBy("lb", 2);
+        square.stock("L-1", "V-milk", 10);
+
+        assertThat(remover("token").removeAsWaste(milk, store, 4, "k6")).isZero();
+        assertThat(square.wasted).isEmpty();
+    }
+
+    @Test
     void doesNothingWithoutSquareOrStock() {
         assertThat(remover("token").removeAsWaste(milk, store, 4, "k3")).isZero();
         square.stock("L-1", "V-milk", 5);

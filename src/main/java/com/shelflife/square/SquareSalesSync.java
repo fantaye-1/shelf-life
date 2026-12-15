@@ -35,7 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
  * order is applied at most once, even though every run re-reads a few minutes of overlap.
  *
  * <p>Units nobody logged a batch for are simply not tracked: not every item needs batches. Items
- * sold by weight (fractional quantities) are not applied yet.
+ * sold by weight or another measure (by the pound, say) are not applied yet: batches count
+ * pieces, and two pounds of beef sold is not two pieces off a batch. Their lines are counted apart.
  *
  * <p>Each sale line remembers which batches it took units from. When a customer returns that line,
  * the units go back on those same batches (soonest expiry first, so returned units get checked
@@ -81,13 +82,14 @@ public class SquareSalesSync {
     /**
      * What one run did. {@code unitsApplied} came off batches; {@code unitsUntracked} sold with no
      * open batch left; {@code linesSkipped} couldn't be matched (an item not in ShelfLife, a custom
-     * amount, or a fractional quantity such as a sale by weight). {@code unitsReturned} went back on
-     * batches; {@code returnsUntracked} came back but had no batch to go back to.
+     * amount, or a fractional quantity). {@code linesByMeasure} were items Square sells by weight or
+     * another measure, which batches can't follow yet. {@code unitsReturned} went back on batches;
+     * {@code returnsUntracked} came back but had no batch to go back to.
      */
     public record Result(int ordersApplied, int unitsApplied, int unitsUntracked, int linesSkipped,
-            int batchesSoldOut, int unitsReturned, int returnsUntracked) {
+            int linesByMeasure, int batchesSoldOut, int unitsReturned, int returnsUntracked) {
 
-        static final Result NOTHING = new Result(0, 0, 0, 0, 0, 0, 0);
+        static final Result NOTHING = new Result(0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     /** Running totals for one run. */
@@ -96,12 +98,13 @@ public class SquareSalesSync {
         int applied;
         int untracked;
         int skipped;
+        int byMeasure;
         int soldOut;
         int returned;
         int returnsUntracked;
 
         Result result() {
-            return new Result(orders, applied, untracked, skipped, soldOut, returned, returnsUntracked);
+            return new Result(orders, applied, untracked, skipped, byMeasure, soldOut, returned, returnsUntracked);
         }
     }
 
@@ -155,18 +158,24 @@ public class SquareSalesSync {
         Result result = tally.result();
         if (result.ordersApplied() > 0) {
             log.info("Square sales sync: {} orders, {} units off batches ({} batches sold out), {} units without a "
-                    + "batch, {} lines skipped, {} returned units back on batches, {} returned units without a batch",
+                    + "batch, {} lines skipped, {} lines sold by weight (not tracked yet), {} returned units back on "
+                    + "batches, {} returned units without a batch",
                     result.ordersApplied(), result.unitsApplied(), result.batchesSoldOut(), result.unitsUntracked(),
-                    result.linesSkipped(), result.unitsReturned(), result.returnsUntracked());
+                    result.linesSkipped(), result.linesByMeasure(), result.unitsReturned(), result.returnsUntracked());
         }
         return result;
     }
 
     private void applySale(UUID merchantId, Location location, SquareOrder order, SquareLineItem line,
             Tally tally) {
-        Integer units = wholeUnits(line.quantity());
         Item item = line.variationId() == null ? null
                 : items.findByMerchantIdAndSquareVariationId(merchantId, line.variationId()).orElse(null);
+        if (item != null && item.isSoldByMeasure()) {
+            // "2" here means two pounds (or kilos), even when it is a whole number.
+            tally.byMeasure++;
+            return;
+        }
+        Integer units = wholeUnits(line.quantity());
         if (units == null || item == null) {
             tally.skipped++;
             return;

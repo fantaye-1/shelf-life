@@ -83,6 +83,8 @@ public class SquareExpirySync {
                 continue;
             }
             items.findByMerchantIdAndSquareVariationId(merchantId, variation.id())
+                    // Stock sold by weight is in pounds or kilos, not pieces, so it can't become a batch yet.
+                    .filter(item -> !item.isSoldByMeasure())
                     .filter(item -> !date.equals(item.getSquareExpiresOn()))
                     .ifPresent(item -> {
                         changed.put(variation.id(), item);

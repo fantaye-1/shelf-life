@@ -68,6 +68,17 @@ class SquareExpirySyncTest {
     }
 
     @Test
+    void stockSoldByWeightNeverBecomesABatchOfPieces() {
+        square.variations.add(new SquareVariation("V-beef", "Beef", "Regular", null, null, false, "12/10/2026", 499,
+                new SquareApi.Measure("lb", 2)));
+        square.stock("L-1", "V-beef", 12);
+
+        UUID merchantId = sync.sync().merchantId();
+
+        assertThat(batchesOf(merchantId)).isEmpty();
+    }
+
+    @Test
     void aBatchFromASquareDateIsLoggedInItsHistoryAsComingFromSquare() {
         square.variations.add(milk("12/10/2026"));
         square.stock("L-1", "V-milk", 7);
