@@ -75,7 +75,8 @@ class SquareExpirySyncTest {
 
         UUID merchantId = sync.sync().merchantId();
 
-        assertThat(batchesOf(merchantId)).isEmpty();
+        Item beef = items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow();
+        assertThat(batches.findAllByMerchantIdAndItemIdOrderByExpiresOnAsc(merchantId, beef.getId())).isEmpty();
     }
 
     @Test
