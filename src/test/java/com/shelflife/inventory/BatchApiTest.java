@@ -184,6 +184,77 @@ class BatchApiTest {
     }
 
     @Test
+    void anItemSoldByWeightIsKeptInItsUnitsSmallestStep() throws Exception {
+        Item beef = new Item(zmarket, "Ground beef");
+        beef.sellBy("lb", 2);
+        UUID beefId = items.save(beef).getId();
+        String body = """
+                {"itemId": "%s", "locationId": "%s", "expiresOn": "2026-11-30", "quantity": %s, "unitCostCents": 599}""";
+
+        // More decimals than Square allows for the unit is refused, before anything is saved.
+        mvc.perform(json(post("/api/batches"), zmarket, body.formatted(beefId, dayton, "1.255")))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value(containsString("at most 2 decimal places for lb")));
+
+        String response = mvc.perform(json(post("/api/batches"), zmarket, body.formatted(beefId, dayton, "3.50")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.quantityReceived").value(3.5))
+                .andExpect(jsonPath("$.quantityRemaining").value(3.5))
+                .andExpect(jsonPath("$.unitCostCents").value(599))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(response, "$.id");
+
+        mvc.perform(json(post("/api/batches/" + id + "/sales"), zmarket, """
+                        {"quantity": 1.25}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantityRemaining").value(2.25));
+
+        // 0.75 lb at $5.99 a pound is 449.25 cents, rounded to 449.
+        mvc.perform(json(post("/api/batches/" + id + "/waste"), zmarket, """
+                        {"quantity": 0.75}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.waste.quantity").value(0.75))
+                .andExpect(jsonPath("$.waste.lossCents").value(449))
+                .andExpect(jsonPath("$.batch.quantityRemaining").value(1.5));
+
+        mvc.perform(json(post("/api/batches/" + id + "/sales"), zmarket, """
+                        {"quantity": 0.001}"""))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/batches/" + id + "/history").header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].action").value("LOGGED"))
+                .andExpect(jsonPath("$[0].quantity").value(3.5))
+                .andExpect(jsonPath("$[1].quantity").value(1.25))
+                .andExpect(jsonPath("$[2].quantity").value(0.75));
+
+        mvc.perform(post("/api/batches/" + id + "/sold-out").header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantityRemaining").value(0))
+                .andExpect(jsonPath("$.status").value("SOLD_OUT"));
+    }
+
+    @Test
+    void itemsSoldByThePieceTakeOnlyWholeNumbers() throws Exception {
+        mvc.perform(json(post("/api/batches"), zmarket, """
+                        {"itemId": "%s", "locationId": "%s", "expiresOn": "2026-11-30", "quantity": 2.5}"""
+                        .formatted(milk, dayton)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("whole number")));
+
+        String id = logBatch(dayton, "2026-11-30", 4);
+        mvc.perform(json(post("/api/batches/" + id + "/sales"), zmarket, """
+                        {"quantity": 1.5}"""))
+                .andExpect(status().isBadRequest());
+        // "2.0" is still a whole number.
+        mvc.perform(json(post("/api/batches/" + id + "/sales"), zmarket, """
+                        {"quantity": 2.0}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quantityRemaining").value(2));
+    }
+
+    @Test
     void markDownKeepsUnitsAndSoldOutEmptiesTheShelf() throws Exception {
         String id = logBatch(dayton, "2026-11-26", 8);
 

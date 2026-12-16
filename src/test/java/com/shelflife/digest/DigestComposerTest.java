@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.shelflife.inventory.BatchStatus;
 import com.shelflife.inventory.ExpiringBatch;
 import com.shelflife.inventory.ExpiringReport;
+import com.shelflife.inventory.ExpiredStockPuller.ToPull;
 import com.shelflife.inventory.ExpiryWindow;
 import com.shelflife.notify.EmailMessage;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.List;
@@ -24,7 +26,7 @@ class DigestComposerTest {
         long days = TODAY.until(date, java.time.temporal.ChronoUnit.DAYS);
         Long atRisk = unitCents == null ? null : (long) unitCents * qty;
         return new ExpiringBatch(UUID.randomUUID(), UUID.randomUUID(), name, sku, date, days, ExpiryWindow.of(days),
-                qty, unitCents, atRisk, status);
+                BigDecimal.valueOf(qty), null, unitCents, atRisk, status);
     }
 
     private static ExpiringReport report(List<ExpiringBatch> batches) {
@@ -79,6 +81,21 @@ class DigestComposerTest {
                 .startsWith("Good morning. Here is what expires soon at Dayton, as of")
                 .doesNotContain("PULL NOW", "EXPIRES TODAY", "NEXT 7 DAYS", "no unit cost")
                 .endsWith("Value at risk: $8.50.\n");
+    }
+
+    @Test
+    void weightsAreShownInTheItemsUnit() {
+        LocalDate date = LocalDate.parse("2026-11-25");
+        ExpiringBatch beef = new ExpiringBatch(UUID.randomUUID(), UUID.randomUUID(), "Ground beef", null, date, 1,
+                ExpiryWindow.of(1), new BigDecimal("1.25"), "lb", 599, 749L, BatchStatus.ACTIVE);
+        ToPull lamb = new ToPull(UUID.randomUUID(), "Lamb", null, LocalDate.parse("2026-11-23"),
+                new BigDecimal("0.50"), "lb", 450L);
+
+        String body = DigestComposer.compose("a@b.example", "Zmarket23", report(List.of(beef)), List.of(lamb)).body();
+
+        assertThat(body)
+                .contains("- Lamb: 0.50 lb (expired Mon Nov 23), $4.50\n")
+                .contains("- Ground beef: 1.25 lb left, expires Wed Nov 25, $7.49\n");
     }
 
     @Test

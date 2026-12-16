@@ -69,7 +69,7 @@ public class ExpiringService {
                 .map(batch -> {
                     Item item = itemsById.get(batch.getItemId());
                     return ExpiringBatch.of(batch, item == null ? null : item.getName(),
-                            item == null ? null : item.getSku(), today);
+                            item == null ? null : item.getSku(), item == null ? null : item.getMeasureUnit(), today);
                 })
                 .sorted(Comparator.comparing(ExpiringBatch::expiresOn)
                         .thenComparing(ExpiringBatch::itemName, Comparator.nullsLast(Comparator.naturalOrder())))

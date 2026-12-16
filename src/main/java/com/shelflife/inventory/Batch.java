@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -15,6 +16,10 @@ import java.util.UUID;
 
 /**
  * One delivery of one item at one location, sharing one expiry date.
+ *
+ * <p>Quantities are whole numbers of steps: pieces, or for an item sold by weight the unit's
+ * smallest step, such as 0.01 lb ({@link #getQuantityScale()} = 2, so 125 is 1.25 lb). The unit cost
+ * is always the cost of one whole unit (one piece, one lb). See {@link Quantity}.
  *
  * <p>Status rules:
  * <ul>
@@ -48,6 +53,10 @@ public class Batch extends BaseEntity {
     @Column(name = "quantity_remaining", nullable = false)
     private int quantityRemaining;
 
+    /** Decimal places of the quantities: 0 for pieces, 2 for an item weighed to 0.01 lb. */
+    @Column(name = "quantity_scale", nullable = false, updatable = false)
+    private int quantityScale;
+
     @Column(name = "unit_cost_cents")
     private Integer unitCostCents;
 
@@ -64,10 +73,24 @@ public class Batch extends BaseEntity {
     }
 
     /**
+     * A batch counted in pieces.
+     *
      * @param unitCostCents what the store paid per unit, in cents; null if unknown
      */
     public Batch(UUID merchantId, UUID itemId, UUID locationId, LocalDate expiresOn, int quantity,
             Integer unitCostCents) {
+        this(merchantId, itemId, locationId, expiresOn, quantity, unitCostCents, 0);
+    }
+
+    /**
+     * @param quantity in steps of {@code quantityScale} decimals (125 with scale 2 is 1.25)
+     * @param unitCostCents what the store paid per whole unit (one piece, one lb), in cents; null if unknown
+     * @param quantityScale 0 for pieces, up to {@link Quantity#MAX_SCALE} for items sold by measure
+     */
+    public Batch(UUID merchantId, UUID itemId, UUID locationId, LocalDate expiresOn, int quantity,
+            Integer unitCostCents, int quantityScale) {
+        Quantity.requireScale(quantityScale);
+        this.quantityScale = quantityScale;
         this.merchantId = Objects.requireNonNull(merchantId, "merchantId is required");
         this.itemId = Objects.requireNonNull(itemId, "itemId is required");
         this.locationId = Objects.requireNonNull(locationId, "locationId is required");
@@ -113,8 +136,8 @@ public class Batch extends BaseEntity {
             throw new IllegalStateException("Batch is " + status + " and can't take returns");
         }
         if (quantity > quantityReceived - quantityRemaining) {
-            throw new IllegalArgumentException("Only " + (quantityReceived - quantityRemaining)
-                    + " taken from this batch, can't return " + quantity);
+            throw new IllegalArgumentException("Only " + amount(quantityReceived - quantityRemaining).toPlainString()
+                    + " taken from this batch, can't return " + amount(quantity).toPlainString());
         }
         quantityRemaining += quantity;
         if (status == BatchStatus.SOLD_OUT) {
@@ -139,8 +162,17 @@ public class Batch extends BaseEntity {
         if (quantityRemaining == 0) {
             status = BatchStatus.WASTED;
         }
-        Long lossCents = unitCostCents == null ? null : Money.times(unitCostCents, quantity);
-        return new WasteEntry(merchantId, getId(), quantity, lossCents, recordedAt);
+        return new WasteEntry(merchantId, getId(), quantity, quantityScale, costOf(quantity), recordedAt);
+    }
+
+    /** What that many steps of this batch cost the store, in cents; null when the unit cost is unknown. */
+    public Long costOf(int quantity) {
+        return unitCostCents == null ? null : Money.times(unitCostCents, quantity, quantityScale);
+    }
+
+    /** Steps of this batch as an amount people read: 125 steps of 0.01 lb is 1.25. */
+    public BigDecimal amount(int quantity) {
+        return Quantity.of(quantity, quantityScale);
     }
 
     /** Days from the store's today until expiry: 0 = expires today, negative = already expired. */
@@ -157,7 +189,8 @@ public class Batch extends BaseEntity {
         requirePositive(quantity, "quantity");
         if (quantity > quantityRemaining) {
             throw new IllegalArgumentException(
-                    "Only " + quantityRemaining + " left in this batch, can't remove " + quantity);
+                    "Only " + amount(quantityRemaining).toPlainString() + " left in this batch, can't remove "
+                            + amount(quantity).toPlainString());
         }
         quantityRemaining -= quantity;
     }
@@ -196,6 +229,10 @@ public class Batch extends BaseEntity {
 
     public int getQuantityRemaining() {
         return quantityRemaining;
+    }
+
+    public int getQuantityScale() {
+        return quantityScale;
     }
 
     public Integer getUnitCostCents() {

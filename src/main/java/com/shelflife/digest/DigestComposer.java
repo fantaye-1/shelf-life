@@ -6,6 +6,7 @@ import com.shelflife.inventory.ExpiringBatch;
 import com.shelflife.inventory.ExpiringReport;
 import com.shelflife.inventory.ExpiryWindow;
 import com.shelflife.inventory.Money;
+import com.shelflife.inventory.Quantity;
 import com.shelflife.notify.EmailMessage;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -88,7 +89,7 @@ public final class DigestComposer {
                 if (item.sku() != null) {
                     out.append(" [").append(item.sku()).append(']');
                 }
-                out.append(": ").append(item.quantity()).append(" (expired ").append(SHORT.format(item.expiresOn()))
+                out.append(": ").append(Quantity.format(item.quantity(), item.measureUnit())).append(" (expired ").append(SHORT.format(item.expiresOn()))
                         .append("), ").append(item.lossCents() == null ? "cost unknown" : Money.format(item.lossCents()))
                         .append('\n');
                 if (item.lossCents() == null) {
@@ -131,7 +132,7 @@ public final class DigestComposer {
         if (batch.sku() != null) {
             line.append(" [").append(batch.sku()).append(']');
         }
-        line.append(": ").append(batch.quantityRemaining()).append(" left, ")
+        line.append(": ").append(Quantity.format(batch.quantityRemaining(), batch.measureUnit())).append(" left, ")
                 .append(batch.expiresOn().isBefore(storeToday) ? "expired " : "expires ")
                 .append(SHORT.format(batch.expiresOn())).append(", ")
                 .append(batch.valueAtRiskCents() == null ? "cost unknown" : Money.format(batch.valueAtRiskCents()));

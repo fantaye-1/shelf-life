@@ -5,6 +5,7 @@ import com.shelflife.catalog.ItemRepository;
 import com.shelflife.store.Location;
 import com.shelflife.store.LocationRepository;
 import com.shelflife.web.NotFoundException;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -48,8 +49,9 @@ public class WasteService {
     }
 
     /** Throws units of a batch away, recording the dollar loss. The batch, the record and the batch history change together. */
-    public WasteRecordedResponse record(UUID merchantId, UUID batchId, int quantity) {
+    public WasteRecordedResponse record(UUID merchantId, UUID batchId, BigDecimal amount) {
         Batch batch = batch(merchantId, batchId);
+        int quantity = Quantity.toSteps(amount, batch.getQuantityScale(), null);
         WasteEntry entry = waste.save(batch.recordWaste(quantity, clock.instant()));
         events.save(BatchEvent.moved(batch, BatchAction.WASTED, quantity, entry.getRecordedAt()));
         Location location = locations.findByMerchantIdAndId(merchantId, batch.getLocationId())

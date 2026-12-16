@@ -14,6 +14,24 @@ public final class Money {
         return Math.multiplyExact((long) unitCents, (long) quantity);
     }
 
+    /**
+     * Cost of a quantity kept in steps of {@code scale} decimals, from the cost of one whole unit:
+     * $5.99 a pound for 125 steps of 0.01 lb is 748.75 cents, rounded half up to 749. With scale 0
+     * this is {@link #times(int, int)}.
+     */
+    public static long times(int unitCents, int quantity, int scale) {
+        Quantity.requireScale(scale);
+        long raw = times(unitCents, quantity);
+        if (scale == 0) {
+            return raw;
+        }
+        long divisor = 1;
+        for (int i = 0; i < scale; i++) {
+            divisor *= 10;
+        }
+        return Math.addExact(raw, divisor / 2) / divisor;
+    }
+
     /** Formats cents as dollars for logs and emails, e.g. 1234 -> "$12.34". */
     public static String format(long cents) {
         String sign = cents < 0 ? "-" : "";
