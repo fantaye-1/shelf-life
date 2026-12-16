@@ -47,9 +47,12 @@ public class ExpiredStockPuller {
         this.clock = clock;
     }
 
-    /** One expired batch to take off the shelf. {@code lossCents} is null when the cost is unknown. */
-    public record ToPull(java.util.UUID batchId, String itemName, String sku, LocalDate expiresOn, int quantity,
-            Long lossCents) {
+    /**
+     * One expired batch to take off the shelf. {@code quantity} is pieces, or a weight in
+     * {@code measureUnit} (null for pieces). {@code lossCents} is null when the cost is unknown.
+     */
+    public record ToPull(java.util.UUID batchId, String itemName, String sku, LocalDate expiresOn,
+            java.math.BigDecimal quantity, String measureUnit, Long lossCents) {
     }
 
     /** The open batches at this store whose expiry date is before the store's today. Changes nothing. */
@@ -61,10 +64,10 @@ public class ExpiredStockPuller {
                 continue;
             }
             Item item = items.findByMerchantIdAndId(location.getMerchantId(), batch.getItemId()).orElse(null);
-            Long loss = batch.getUnitCostCents() == null ? null
-                    : Money.times(batch.getUnitCostCents(), batch.getQuantityRemaining());
             result.add(new ToPull(batch.getId(), item == null ? null : item.getName(),
-                    item == null ? null : item.getSku(), batch.getExpiresOn(), batch.getQuantityRemaining(), loss));
+                    item == null ? null : item.getSku(), batch.getExpiresOn(),
+                    batch.amount(batch.getQuantityRemaining()), item == null ? null : item.getMeasureUnit(),
+                    batch.costOf(batch.getQuantityRemaining())));
         }
         return result;
     }
@@ -98,7 +101,8 @@ public class ExpiredStockPuller {
         int quantity = batch.getQuantityRemaining();
         Item item = items.findByMerchantIdAndId(location.getMerchantId(), batch.getItemId()).orElse(null);
         StockRemover pos = remover.getIfAvailable();
-        if (pos != null && item != null) {
+        // Square's stock is only touched in whole pieces; a batch kept in weight never is.
+        if (pos != null && item != null && batch.getQuantityScale() == 0) {
             int removed = pos.removeAsWaste(item, location, quantity, "shelflife-expired-" + batchId);
             log.info("Took {} of {} expired units of item {} out of Square stock", removed, quantity, item.getId());
         }
