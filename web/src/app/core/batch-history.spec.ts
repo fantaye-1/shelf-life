@@ -22,6 +22,12 @@ describe('describeBatchEvent', () => {
     }))).toBe('Expiry date changed from 2026-11-20 to 2026-11-22');
   });
 
+  it('shows weights in the unit of the item', () => {
+    expect(describeBatchEvent(event({ action: 'LOGGED', quantity: 3.5 }), 'lb')).toBe('Logged 3.5 lb');
+    expect(describeBatchEvent(event({ action: 'SOLD_OUT', quantity: 1.5 }), 'lb'))
+      .toBe('Shelf empty: sold out (1.5 lb was left)');
+  });
+
   it('says when Square or the morning pull made the change', () => {
     expect(describeBatchEvent(event({ action: 'SOLD', quantity: 4, source: 'SQUARE' }))).toBe('Sold 4 units in Square');
     expect(describeBatchEvent(event({ action: 'RETURNED', quantity: 1, source: 'SQUARE' })))

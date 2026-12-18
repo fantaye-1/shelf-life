@@ -15,7 +15,7 @@ const DAYTON: StoreLocation = {
 const KETTERING: StoreLocation = { ...DAYTON, id: 'b2222222-2222-4222-8222-222222222222', name: 'Kettering' };
 const MILK: Item = {
   id: 'd1111111-1111-4111-8111-111111111111', name: 'Whole milk 1 gal', sku: 'MLK-1', gtin: '012345678905',
-  squareVariationId: null, createdAt: '2026-11-01T12:00:00Z',
+  squareVariationId: null, measureUnit: null, measurePrecision: null, createdAt: '2026-11-01T12:00:00Z',
 };
 const INJERA: Item = { ...MILK, id: 'd2222222-2222-4222-8222-222222222222', name: 'Injera pack', sku: null, gtin: null };
 
@@ -102,6 +102,30 @@ describe('BatchEntryComponent', () => {
     expect(c.selectedItem()).toBeNull();
     expect(c.quantity()).toBe('');
     expect(c.locationId()).toBe(DAYTON.id);
+  });
+
+  it('logs an item sold by weight in its unit, with the cost per unit', () => {
+    const beef: Item = { ...INJERA, id: 'd4', name: 'Ground beef', measureUnit: 'lb', measurePrecision: 2 };
+    const fixture = start([DAYTON], [MILK, beef]);
+    const c = fixture.componentInstance;
+    const quantityMode = () => (fixture.nativeElement as HTMLElement)
+      .querySelector('input[name=quantity]')?.getAttribute('inputmode');
+    expect(quantityMode()).toBe('numeric');
+    c.choose(beef);
+    fixture.detectChanges();
+    expect(quantityMode()).toBe('decimal');
+    expect(text(fixture)).toContain('Quantity (lb)');
+    expect(text(fixture)).toContain('Cost per lb ($, optional)');
+
+    fill(c, '2026-12-01', '3.50', '5.99');
+    c.submit();
+    const req = backend.expectOne('/api/batches');
+    expect(req.request.body.quantity).toBe(3.5);
+    expect(req.request.body.unitCostCents).toBe(599);
+    req.flush(batch({ itemId: beef.id, quantityReceived: 3.5, unitCostCents: 599 }));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Logged 3.5 lb of Ground beef, expires 2026-12-01');
+    expect(text(fixture)).toContain('at $5.99 per lb.');
   });
 
   it('picks the item straight away when a scanned barcode has one match', () => {

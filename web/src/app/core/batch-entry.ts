@@ -1,7 +1,5 @@
 import { Item, NewBatch } from './api.models';
-
-/** Largest whole quantity the API accepts in one batch (a Java int). */
-export const MAX_QUANTITY = 2_147_483_647;
+import { parseQuantity, quantityRule } from './quantity';
 
 /**
  * Turns a typed price like "3", "3.5", "$3.49" or "1,299.00" into integer cents without floating
@@ -72,6 +70,9 @@ export interface BatchEntryInput {
   expiresOn: string;
   quantity: string;
   unitCost: string;
+  /** The picked item's unit and decimal places when it is sold by weight; pieces otherwise. */
+  measureUnit?: string | null;
+  measurePrecision?: number | null;
 }
 
 export type BatchEntryResult = { ok: true; batch: NewBatch } | { ok: false; errors: string[] };
@@ -97,10 +98,10 @@ export function validateBatchEntry(input: BatchEntryInput): BatchEntryResult {
   if (!isRealDate(input.expiresOn)) {
     errors.push('Enter the expiry date printed on the package.');
   }
-  const qtyText = input.quantity.trim();
-  const quantity = /^\d+$/.test(qtyText) ? Number(qtyText) : NaN;
-  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
-    errors.push('Quantity must be a whole number of at least 1.');
+  const decimals = input.measurePrecision ?? 0;
+  const quantity = parseQuantity(input.quantity, decimals);
+  if (quantity === null) {
+    errors.push(`Quantity must be ${quantityRule(decimals, input.measureUnit ?? null)}.`);
   }
   const unitCostCents = parseDollarsToCents(input.unitCost);
   if (unitCostCents === undefined) {
@@ -115,7 +116,7 @@ export function validateBatchEntry(input: BatchEntryInput): BatchEntryResult {
       itemId: input.itemId!,
       locationId: input.locationId!,
       expiresOn: input.expiresOn,
-      quantity,
+      quantity: quantity!,
       unitCostCents: unitCostCents ?? null,
     },
   };

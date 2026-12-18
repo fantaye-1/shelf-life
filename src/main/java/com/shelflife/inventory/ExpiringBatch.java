@@ -9,7 +9,8 @@ import java.util.UUID;
  * without another lookup. {@code valueAtRiskCents} is what the units still on the shelf cost the
  * store; it is null when the batch has no unit cost. {@code quantityRemaining} is pieces, or a
  * weight in {@code measureUnit} (like 1.25 lb) for an item sold by weight; {@code measureUnit} is
- * null for pieces.
+ * null for pieces. {@code quantityScale} is how many decimal places this batch's quantities can have
+ * (2 means 0.01 lb; 0 means whole numbers only).
  */
 public record ExpiringBatch(
         UUID batchId,
@@ -21,6 +22,7 @@ public record ExpiringBatch(
         ExpiryWindow window,
         BigDecimal quantityRemaining,
         String measureUnit,
+        int quantityScale,
         Integer unitCostCents,
         Long valueAtRiskCents,
         BatchStatus status) {
@@ -29,6 +31,6 @@ public record ExpiringBatch(
         long days = batch.daysUntilExpiry(storeToday);
         return new ExpiringBatch(batch.getId(), batch.getItemId(), itemName, sku, batch.getExpiresOn(), days,
                 ExpiryWindow.of(days), batch.amount(batch.getQuantityRemaining()), measureUnit,
-                batch.getUnitCostCents(), batch.costOf(batch.getQuantityRemaining()), batch.getStatus());
+                batch.getQuantityScale(), batch.getUnitCostCents(), batch.costOf(batch.getQuantityRemaining()), batch.getStatus());
     }
 }

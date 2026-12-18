@@ -8,8 +8,8 @@
 } @else {
   @if (lastLogged(); as l) {
     <p class="notice good" role="status">
-      Logged {{ l.quantity }} × {{ l.itemName }}, expires {{ l.expiresOn }}
-      @if (l.unitCostCents !== null) { at {{ l.unitCostCents | cents }} each}.
+      Logged {{ l.what }}, expires {{ l.expiresOn }}
+      @if (l.unitCostCents !== null) { at {{ l.unitCostCents | cents }} {{ l.measureUnit ? 'per ' + l.measureUnit : 'each' }}}.
     </p>
   }
 
@@ -83,12 +83,12 @@
 
     <div class="row">
       <label>
-        Quantity
-        <input #qty name="quantity" type="text" inputmode="numeric" required [value]="quantity()"
+        {{ unit() ? 'Quantity (' + unit() + ')' : 'Quantity' }}
+        <input #qty name="quantity" type="text" [attr.inputmode]="takesDecimals() ? 'decimal' : 'numeric'" required [value]="quantity()"
                (input)="quantity.set(qty.value)" autocomplete="off">
       </label>
       <label>
-        Unit cost ($, optional)
+        {{ unit() ? 'Cost per ' + unit() + ' ($, optional)' : 'Unit cost ($, optional)' }}
         <input #cost name="unitCost" type="text" inputmode="decimal" [value]="unitCost()"
                (input)="unitCost.set(cost.value)" placeholder="2.49" autocomplete="off">
       </label>

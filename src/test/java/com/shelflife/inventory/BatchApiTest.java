@@ -210,6 +210,19 @@ class BatchApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.quantityRemaining").value(2.25));
 
+        // The app learns from these which unit to show and how many decimals to take.
+        mvc.perform(get("/api/items/" + beefId).header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measureUnit").value("lb"))
+                .andExpect(jsonPath("$.measurePrecision").value(2));
+        mvc.perform(get("/api/expiring").param("locationId", dayton.toString()).param("withinDays", "30")
+                        .header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batches[0].batchId").value(id))
+                .andExpect(jsonPath("$.batches[0].quantityRemaining").value(2.25))
+                .andExpect(jsonPath("$.batches[0].measureUnit").value("lb"))
+                .andExpect(jsonPath("$.batches[0].quantityScale").value(2));
+
         // 0.75 lb at $5.99 a pound is 449.25 cents, rounded to 449.
         mvc.perform(json(post("/api/batches/" + id + "/waste"), zmarket, """
                         {"quantity": 0.75}"""))

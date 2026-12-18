@@ -26,7 +26,7 @@ class DigestComposerTest {
         long days = TODAY.until(date, java.time.temporal.ChronoUnit.DAYS);
         Long atRisk = unitCents == null ? null : (long) unitCents * qty;
         return new ExpiringBatch(UUID.randomUUID(), UUID.randomUUID(), name, sku, date, days, ExpiryWindow.of(days),
-                BigDecimal.valueOf(qty), null, unitCents, atRisk, status);
+                BigDecimal.valueOf(qty), null, 0, unitCents, atRisk, status);
     }
 
     private static ExpiringReport report(List<ExpiringBatch> batches) {
@@ -87,7 +87,7 @@ class DigestComposerTest {
     void weightsAreShownInTheItemsUnit() {
         LocalDate date = LocalDate.parse("2026-11-25");
         ExpiringBatch beef = new ExpiringBatch(UUID.randomUUID(), UUID.randomUUID(), "Ground beef", null, date, 1,
-                ExpiryWindow.of(1), new BigDecimal("1.25"), "lb", 599, 749L, BatchStatus.ACTIVE);
+                ExpiryWindow.of(1), new BigDecimal("1.25"), "lb", 2, 599, 749L, BatchStatus.ACTIVE);
         ToPull lamb = new ToPull(UUID.randomUUID(), "Lamb", null, LocalDate.parse("2026-11-23"),
                 new BigDecimal("0.50"), "lb", 450L);
 
