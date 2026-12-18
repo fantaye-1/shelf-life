@@ -4,7 +4,7 @@ import {
 } from './batch-entry';
 
 function item(name: string, sku: string | null = null): Item {
-  return { id: name, name, sku, gtin: null, squareVariationId: null, createdAt: '2026-11-01T00:00:00Z' };
+  return { id: name, name, sku, gtin: null, squareVariationId: null, measureUnit: null, measurePrecision: null, createdAt: '2026-11-01T00:00:00Z' };
 }
 
 describe('parseDollarsToCents', () => {
@@ -97,6 +97,15 @@ describe('validateBatchEntry', () => {
       'Quantity must be a whole number of at least 1.',
       'Unit cost must be a dollar amount like 2.49, or left blank.',
     ]);
+  });
+
+  it('takes a weight for an item sold by weight', () => {
+    const beef = { ...good, measureUnit: 'lb', measurePrecision: 2 };
+    const result = validateBatchEntry({ ...beef, quantity: '3.5' });
+    expect(result.ok && result.batch.quantity).toBe(3.5);
+    const tooFine = validateBatchEntry({ ...beef, quantity: '3.555' });
+    expect(tooFine.ok ? [] : tooFine.errors)
+      .toEqual(['Quantity must be an amount in lb above 0, with up to 2 decimal places.']);
   });
 
   it('rejects fractional, negative and oversized quantities', () => {

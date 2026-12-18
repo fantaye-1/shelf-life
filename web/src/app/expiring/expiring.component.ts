@@ -5,6 +5,7 @@ import { BatchHistoryEvent, ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLo
 import { BatchAction, actionDoneMessage, parseActionQuantity } from '../core/batch-actions';
 import { describeBatchEvent, formatEventTime } from '../core/batch-history';
 import { CentsPipe, ExpiryLabelPipe } from '../core/format';
+import { formatQuantity } from '../core/quantity';
 import { MerchantStore } from '../core/merchant.store';
 import { ShelfApi, errorMessage } from '../core/shelf-api.service';
 
@@ -57,6 +58,7 @@ export class ExpiringComponent implements OnInit {
   readonly historyLoading = signal(false);
   readonly historyError = signal<string | null>(null);
   protected readonly describeEvent = describeBatchEvent;
+  protected readonly formatQuantity = formatQuantity;
 
   /** The open store's time zone, so history times read on the store's clock. */
   readonly storeTimeZone = computed(
@@ -192,7 +194,9 @@ export class ExpiringComponent implements OnInit {
     }
     let quantity = 0;
     if (action === 'sold' || action === 'wasted') {
-      const parsed = parseActionQuantity(this.actionQuantity(), batch.quantityRemaining);
+      const parsed = parseActionQuantity(
+        this.actionQuantity(), batch.quantityRemaining, batch.quantityScale, batch.measureUnit,
+      );
       if (!parsed.ok) {
         this.actionError.set(parsed.error);
         return;
@@ -204,7 +208,7 @@ export class ExpiringComponent implements OnInit {
     this.request(batch.batchId, action, quantity).subscribe({
       next: (lossCents) => {
         this.actionBusy.set(false);
-        this.done.set(actionDoneMessage(action, batch.itemName, quantity, lossCents));
+        this.done.set(actionDoneMessage(action, batch.itemName, quantity, lossCents, batch.measureUnit));
         this.closeActions();
         this.load();
       },

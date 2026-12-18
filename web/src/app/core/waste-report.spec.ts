@@ -48,6 +48,10 @@ describe('noWaste', () => {
     expect(noWaste({ ...base, unitsWasted: 2 })).toBe(false);
     expect(noWaste({ ...base, entriesWithUnknownLoss: 1 })).toBe(false);
   });
+
+  it('counts waste of items sold by weight, which adds no units', () => {
+    expect(noWaste({ ...base, knownLossCents: 449 })).toBe(false);
+  });
 });
 
 describe('unknownCostNote', () => {

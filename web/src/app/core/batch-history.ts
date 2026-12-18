@@ -1,33 +1,33 @@
 import { BatchHistoryEvent } from './api.models';
-
-function units(quantity: number | null): string {
-  const n = quantity ?? 0;
-  return `${n} ${n === 1 ? 'unit' : 'units'}`;
-}
+import { quantityWithNoun } from './quantity';
 
 /**
  * One plain line for an entry in a batch's history, saying what happened and, when it wasn't
  * someone in the app, who did it (the Square sync or ShelfLife's own morning pull).
+ * `unit` is the item's unit, like "lb", for a batch kept in weight.
  */
-export function describeBatchEvent(event: BatchHistoryEvent): string {
+export function describeBatchEvent(event: BatchHistoryEvent, unit: string | null = null): string {
+  const amount = quantityWithNoun(event.quantity ?? 0, unit);
   const square = event.source === 'SQUARE';
   switch (event.action) {
     case 'LOGGED':
       return square
-        ? `Started from a Square expiration date: ${units(event.quantity)}`
-        : `Logged ${units(event.quantity)}`;
+        ? `Started from a Square expiration date: ${amount}`
+        : `Logged ${amount}`;
     case 'SOLD':
-      return square ? `Sold ${units(event.quantity)} in Square` : `Sold ${units(event.quantity)}`;
+      return square ? `Sold ${amount} in Square` : `Sold ${amount}`;
     case 'RETURNED':
-      return `Customer returned ${units(event.quantity)} in Square`;
+      return `Customer returned ${amount} in Square`;
     case 'MARKED_DOWN':
       return 'Marked down';
     case 'SOLD_OUT':
-      return event.quantity ? `Shelf empty: sold out (${units(event.quantity)} were left)` : 'Shelf empty: sold out';
+      return event.quantity
+        ? `Shelf empty: sold out (${amount} ${unit === null ? 'were' : 'was'} left)`
+        : 'Shelf empty: sold out';
     case 'WASTED':
       return event.source === 'AUTO'
-        ? `Pulled as expired: ${units(event.quantity)} thrown away`
-        : `Thrown away: ${units(event.quantity)}`;
+        ? `Pulled as expired: ${amount} thrown away`
+        : `Thrown away: ${amount}`;
     case 'EXPIRY_CORRECTED':
       return `Expiry date changed from ${event.expiresOnBefore} to ${event.expiresOnAfter}`;
     default:

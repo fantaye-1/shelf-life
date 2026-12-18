@@ -81,7 +81,7 @@ npm test         # unit tests with Vitest (no browser needed); CI runs `npm run 
 npm run build    # production build in web/dist/
 ```
 
-Open **Settings** and paste your store's merchant id once; the browser keeps it and sends it as `X-Merchant-Id` until sign-in arrives (M8). The first screen is **Expiring soon**: tap **Update** on a batch to record units sold or thrown away (with the dollar loss), mark it down, or close it when the shelf is empty; **Show history** in the same panel lists everything that happened to that batch, including Square sales and returns, on the store's clock. **Log batch** records a delivery (scan or search the item, then expiry date, quantity and an optional unit cost).
+Open **Settings** and paste your store's merchant id once; the browser keeps it and sends it as `X-Merchant-Id` until sign-in arrives (M8). The first screen is **Expiring soon**: tap **Update** on a batch to record units sold or thrown away (with the dollar loss), mark it down, or close it when the shelf is empty; **Show history** in the same panel lists everything that happened to that batch, including Square sales and returns, on the store's clock. **Log batch** records a delivery (scan or search the item, then expiry date, quantity and an optional unit cost). Items Square sells by weight are entered and shown in their unit (`1.25` lb), with the cost per lb; everything else stays in whole pieces.
 
 ### API (early)
 
@@ -89,7 +89,7 @@ Until app login lands (milestone M8), each request names its store with an `X-Me
 
 | Method | Path | What |
 |---|---|---|
-| `GET` | `/api/items` | All items by name; `?gtin=<barcode>` finds by barcode |
+| `GET` | `/api/items` | All items by name; `?gtin=<barcode>` finds by barcode. Items sold by weight have a `measureUnit` (`lb`) and `measurePrecision` (decimal places allowed) |
 | `GET` | `/api/items/{id}` | One item |
 | `POST` | `/api/items` | Create: `{"name": "...", "sku": "...", "gtin": "..."}` |
 | `PUT` | `/api/items/{id}` | Replace name, SKU and barcode (blank clears) |
@@ -109,7 +109,7 @@ Until app login lands (milestone M8), each request names its store with an `X-Me
 | `GET` | `/api/batches/{id}/history` | Audit log of one batch, oldest first: every change (`LOGGED`, `SOLD`, `MARKED_DOWN`, `SOLD_OUT`, `WASTED`, `EXPIRY_CORRECTED`, `RETURNED`) with the units moved, the old and new date for a date fix, when, and its `source`: `APP` (done in the app), `SQUARE` (Square sales, returns and batches from Square expiration dates) or `AUTO` (expired stock pulled in the morning) |
 | `GET` | `/api/waste?from=<instant>&to=<instant>` | Waste in a time window (`to` exclusive, e.g. `2026-11-01T04:00:00Z`), with `knownLossCents` and `entriesWithUnknownLoss` |
 | `GET` | `/api/waste/report?locationId=<id>&months=6` | Waste report for one store: units and dollars lost per calendar month in the store's time zone (`months` 1–24 including this month, default 6, every month listed even with no waste), totals, and the top 5 wasted items by known dollar loss |
-| `GET` | `/api/expiring?locationId=<id>` | Open batches expired or expiring within `withinDays` (default 7, max 30) of the store's today, bucketed `EXPIRED`/`TODAY`/`NEXT_3_DAYS`/`NEXT_7_DAYS`/`LATER`, with counts and `knownValueAtRiskCents` |
+| `GET` | `/api/expiring?locationId=<id>` | Open batches expired or expiring within `withinDays` (default 7, max 30) of the store's today, bucketed `EXPIRED`/`TODAY`/`NEXT_3_DAYS`/`NEXT_7_DAYS`/`LATER`, with counts and `knownValueAtRiskCents`; `quantityScale` is how many decimal places a batch's quantities can have |
 
 ### Daily digest
 
