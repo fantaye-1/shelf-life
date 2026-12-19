@@ -8,6 +8,7 @@ import com.shelflife.inventory.BatchEvent;
 import com.shelflife.inventory.BatchEventRepository;
 import com.shelflife.inventory.BatchRepository;
 import com.shelflife.inventory.BatchStatus;
+import com.shelflife.inventory.Quantity;
 import com.shelflife.square.SquareApi.SquareLineItem;
 import com.shelflife.square.SquareApi.SquareOrder;
 import com.shelflife.square.SquareApi.SquareReturnLine;
@@ -34,9 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
  * after the first run count, so earlier sales never eat into batches logged later. Each Square
  * order is applied at most once, even though every run re-reads a few minutes of overlap.
  *
- * <p>Units nobody logged a batch for are simply not tracked: not every item needs batches. Items
- * sold by weight or another measure (by the pound, say) are not applied yet: batches count
- * pieces, and two pounds of beef sold is not two pieces off a batch. Their lines are counted apart.
+ * <p>Units nobody logged a batch for are simply not tracked: not every item needs batches.
+ *
+ * <p>An item sold by weight or another measure (by the pound, say) takes weight off its batches:
+ * 1.25 lb sold is 125 steps of 0.01 lb. A sale only touches batches kept in the same steps as the
+ * item is sold in now. Pieces and pounds are never mixed, so a batch logged in pieces before Square
+ * sold the item by weight (or the other way round) is left for the staff to close.
  *
  * <p>Each sale line remembers which batches it took units from. When a customer returns that line,
  * the units go back on those same batches (soonest expiry first, so returned units get checked
@@ -82,14 +86,23 @@ public class SquareSalesSync {
     /**
      * What one run did. {@code unitsApplied} came off batches; {@code unitsUntracked} sold with no
      * open batch left; {@code linesSkipped} couldn't be matched (an item not in ShelfLife, a custom
-     * amount, or a fractional quantity). {@code linesByMeasure} were items Square sells by weight or
-     * another measure, which batches can't follow yet. {@code unitsReturned} went back on batches;
-     * {@code returnsUntracked} came back but had no batch to go back to.
+     * amount, or more decimals than the item is sold with). {@code unitsReturned} went back on
+     * batches; {@code returnsUntracked} came back but had no batch to go back to.
+     *
+     * <p>Units are pieces only, since pounds can't be added to pieces. Items sold by weight are in
+     * {@code weighed}.
      */
     public record Result(int ordersApplied, int unitsApplied, int unitsUntracked, int linesSkipped,
-            int linesByMeasure, int batchesSoldOut, int unitsReturned, int returnsUntracked) {
+            int batchesSoldOut, int unitsReturned, int returnsUntracked, Weighed weighed) {
 
-        static final Result NOTHING = new Result(0, 0, 0, 0, 0, 0, 0, 0);
+        static final Result NOTHING = new Result(0, 0, 0, 0, 0, 0, 0, new Weighed(0, 0, 0, 0));
+    }
+
+    /**
+     * Lines of items sold by weight or another measure: sales and returns that moved weight on a
+     * batch, and those with some weight that had no batch. A line partly covered is in both.
+     */
+    public record Weighed(int salesApplied, int salesUntracked, int returnsApplied, int returnsUntracked) {
     }
 
     /** Running totals for one run. */
@@ -98,13 +111,17 @@ public class SquareSalesSync {
         int applied;
         int untracked;
         int skipped;
-        int byMeasure;
         int soldOut;
         int returned;
         int returnsUntracked;
+        int weighedSales;
+        int weighedSalesUntracked;
+        int weighedReturns;
+        int weighedReturnsUntracked;
 
         Result result() {
-            return new Result(orders, applied, untracked, skipped, byMeasure, soldOut, returned, returnsUntracked);
+            return new Result(orders, applied, untracked, skipped, soldOut, returned, returnsUntracked,
+                    new Weighed(weighedSales, weighedSalesUntracked, weighedReturns, weighedReturnsUntracked));
         }
     }
 
@@ -158,39 +175,38 @@ public class SquareSalesSync {
         Result result = tally.result();
         if (result.ordersApplied() > 0) {
             log.info("Square sales sync: {} orders, {} units off batches ({} batches sold out), {} units without a "
-                    + "batch, {} lines skipped, {} lines sold by weight (not tracked yet), {} returned units back on "
-                    + "batches, {} returned units without a batch",
+                    + "batch, {} lines skipped, {} returned units back on batches, {} returned units without a batch; "
+                    + "sold by weight: {} sales off batches, {} sales without enough in batches, {} returns back on "
+                    + "batches, {} returns without a batch",
                     result.ordersApplied(), result.unitsApplied(), result.batchesSoldOut(), result.unitsUntracked(),
-                    result.linesSkipped(), result.linesByMeasure(), result.unitsReturned(), result.returnsUntracked());
+                    result.linesSkipped(), result.unitsReturned(), result.returnsUntracked(),
+                    result.weighed().salesApplied(), result.weighed().salesUntracked(),
+                    result.weighed().returnsApplied(), result.weighed().returnsUntracked());
         }
         return result;
     }
 
     private void applySale(UUID merchantId, Location location, SquareOrder order, SquareLineItem line,
             Tally tally) {
-        Item item = line.variationId() == null ? null
-                : items.findByMerchantIdAndSquareVariationId(merchantId, line.variationId()).orElse(null);
-        if (item != null && item.isSoldByMeasure()) {
-            // "2" here means two pounds (or kilos), even when it is a whole number.
-            tally.byMeasure++;
-            return;
-        }
-        Integer units = wholeUnits(line.quantity());
-        if (units == null || item == null) {
+        Item item = item(merchantId, line.variationId());
+        Integer sold = item == null ? null : steps(line.quantity(), item.quantityScale());
+        if (sold == null) {
             tally.skipped++;
             return;
         }
-        int left = units;
+        int left = sold;
         for (Batch batch : batches.findAllByMerchantIdAndItemIdAndLocationIdAndStatusInOrderByExpiresOnAscCreatedAtAsc(
                 merchantId, item.getId(), location.getId(), OPEN)) {
             if (left == 0) {
                 break;
             }
+            if (batch.getQuantityScale() != item.quantityScale()) {
+                continue;
+            }
             int take = Math.min(left, batch.getQuantityRemaining());
             batch.recordSale(take);
             events.save(BatchEvent.fromSquare(batch, BatchAction.SOLD, take, order.closedAt()));
             left -= take;
-            tally.applied += take;
             if (batch.getStatus() == BatchStatus.SOLD_OUT) {
                 tally.soldOut++;
             }
@@ -205,33 +221,31 @@ public class SquareSalesSync {
                         merchantId, order.id(), line.uid(), batch.getId(), take);
             }
         }
-        tally.untracked += left;
+        if (item.isSoldByMeasure()) {
+            tally.weighedSales += left < sold ? 1 : 0;
+            tally.weighedSalesUntracked += left > 0 ? 1 : 0;
+        } else {
+            tally.applied += sold - left;
+            tally.untracked += left;
+        }
     }
 
-    /** One batch a sale line took units from, and how many of them can still come back. */
-    private record Allocation(UUID batchId, int returnable) {
+    /** One batch a sale line took from, and how much (in the batch's steps) can still come back. */
+    private record Allocation(UUID batchId, int returnable, int scale) {
     }
 
     private void applyReturn(UUID merchantId, SquareOrder order, SquareReturnLine line, Tally tally) {
-        Integer units = wholeUnits(line.quantity());
-        if (units == null) {
+        Item item = item(merchantId, line.variationId());
+        List<Allocation> allocations = allocations(merchantId, line);
+        // A sale line only takes from batches of one scale. Read the return in that scale, even if the
+        // item has changed in Square since.
+        int scale = !allocations.isEmpty() ? allocations.get(0).scale() : item == null ? 0 : item.quantityScale();
+        Integer cameBack = steps(line.quantity(), scale);
+        if (cameBack == null) {
             tally.skipped++;
             return;
         }
-        if (line.sourceOrderId() == null || line.sourceLineUid() == null) {
-            tally.returnsUntracked += units;
-            return;
-        }
-        List<Allocation> allocations = jdbc.query("""
-                select a.batch_id, a.quantity - a.quantity_returned as returnable
-                from square_sale_allocation a
-                join batch b on b.merchant_id = a.merchant_id and b.id = a.batch_id
-                where a.merchant_id = ? and a.square_order_id = ? and a.square_line_uid = ?
-                  and a.quantity > a.quantity_returned
-                order by b.expires_on asc, b.created_at asc""",
-                (rs, row) -> new Allocation(rs.getObject("batch_id", UUID.class), rs.getInt("returnable")),
-                merchantId, line.sourceOrderId(), line.sourceLineUid());
-        int left = units;
+        int left = cameBack;
         for (Allocation allocation : allocations) {
             if (left == 0) {
                 break;
@@ -252,9 +266,31 @@ public class SquareSalesSync {
                     where merchant_id = ? and square_order_id = ? and square_line_uid = ? and batch_id = ?""",
                     give, merchantId, line.sourceOrderId(), line.sourceLineUid(), allocation.batchId());
             left -= give;
-            tally.returned += give;
         }
-        tally.returnsUntracked += left;
+        if (scale > 0 || (item != null && item.isSoldByMeasure())) {
+            tally.weighedReturns += left < cameBack ? 1 : 0;
+            tally.weighedReturnsUntracked += left > 0 ? 1 : 0;
+        } else {
+            tally.returned += cameBack - left;
+            tally.returnsUntracked += left;
+        }
+    }
+
+    /** The batches the returned line's sale took from, soonest expiry first; empty if unknown. */
+    private List<Allocation> allocations(UUID merchantId, SquareReturnLine line) {
+        if (line.sourceOrderId() == null || line.sourceLineUid() == null) {
+            return List.of();
+        }
+        return jdbc.query("""
+                select a.batch_id, a.quantity - a.quantity_returned as returnable, b.quantity_scale
+                from square_sale_allocation a
+                join batch b on b.merchant_id = a.merchant_id and b.id = a.batch_id
+                where a.merchant_id = ? and a.square_order_id = ? and a.square_line_uid = ?
+                  and a.quantity > a.quantity_returned
+                order by b.expires_on asc, b.created_at asc""",
+                (rs, row) -> new Allocation(rs.getObject("batch_id", UUID.class), rs.getInt("returnable"),
+                        rs.getInt("quantity_scale")),
+                merchantId, line.sourceOrderId(), line.sourceLineUid());
     }
 
     /** Records the order as applied; false if an earlier run already applied it. */
@@ -266,18 +302,22 @@ public class SquareSalesSync {
         return inserted == 1;
     }
 
-    /** Whole positive units, or null for fractional, zero or negative quantities. */
-    static Integer wholeUnits(BigDecimal quantity) {
-        if (quantity == null || quantity.signum() <= 0) {
-            return null;
-        }
-        BigDecimal stripped = quantity.stripTrailingZeros();
-        if (stripped.scale() > 0) {
+    private Item item(UUID merchantId, String variationId) {
+        return variationId == null ? null
+                : items.findByMerchantIdAndSquareVariationId(merchantId, variationId).orElse(null);
+    }
+
+    /**
+     * A Square quantity in steps of {@code scale} decimals (whole pieces for 0; 1.25 lb is 125 for 2),
+     * or null when it is missing, not positive, too large, or has more decimals than that.
+     */
+    static Integer steps(BigDecimal quantity, int scale) {
+        if (quantity == null) {
             return null;
         }
         try {
-            return stripped.intValueExact();
-        } catch (ArithmeticException e) {
+            return Quantity.toSteps(quantity, scale, null);
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }
