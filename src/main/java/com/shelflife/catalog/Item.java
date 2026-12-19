@@ -112,6 +112,11 @@ public class Item extends BaseEntity {
         return measureUnit != null;
     }
 
+    /** Decimal places this item's quantities are kept with: 0 for pieces, 2 when weighed to 0.01 lb. */
+    public int quantityScale() {
+        return isSoldByMeasure() ? measurePrecision : 0;
+    }
+
     public String getMeasureUnit() {
         return measureUnit;
     }

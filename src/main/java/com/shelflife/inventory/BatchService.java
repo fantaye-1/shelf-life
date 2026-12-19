@@ -49,7 +49,7 @@ public class BatchService {
                 .orElseThrow(() -> new NotFoundException("Item", request.itemId()));
         Location location = location(merchantId, request.locationId());
         // An item sold by weight is kept in its unit's smallest step (0.01 lb); anything else in pieces.
-        int scale = item.isSoldByMeasure() ? item.getMeasurePrecision() : 0;
+        int scale = item.quantityScale();
         int quantity = Quantity.toSteps(request.quantity(), scale, item.getMeasureUnit());
         Batch batch = batches.save(new Batch(merchantId, request.itemId(), request.locationId(),
                 request.expiresOn(), quantity, request.unitCostCents(), scale));
