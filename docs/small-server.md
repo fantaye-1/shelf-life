@@ -34,5 +34,5 @@ with the same `up -d --no-build` command.
 
 At startup ShelfLife adds an "Expiration date" field to the items in the Square Dashboard. Type the
 date of the stock on the shelf there (like `12/31/2026`). On the next catalog sync (every 15 minutes)
-the units in stock that aren't in a batch yet become a batch with that date. Change the date when a
+the units (or weight, for items sold by the pound) in stock that aren't in a batch yet become a batch with that date. Change the date when a
 new delivery comes in.

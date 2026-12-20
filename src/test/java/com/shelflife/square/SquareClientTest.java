@@ -302,7 +302,22 @@ class SquareClientTest {
                 .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("3"))
                 .andRespond(json("{\"counts\": []}"));
 
-        client.recordWaste("V1", "L1", 3, "shelflife-expired-b1", Instant.parse("2026-12-05T12:05:00Z"));
+        client.recordWaste("V1", "L1", new BigDecimal("3"), "shelflife-expired-b1", Instant.parse("2026-12-05T12:05:00Z"));
+        server.verify();
+    }
+
+    @Test
+    void movesExpiredWeightFromInStockToWasteAsADecimal() {
+        server.expect(requestTo(SANDBOX + "/v2/inventory/changes/batch-create"))
+                .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("1.25"))
+                .andRespond(json("{\"counts\": []}"));
+        server.expect(requestTo(SANDBOX + "/v2/inventory/changes/batch-create"))
+                .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("10"))
+                .andRespond(json("{\"counts\": []}"));
+
+        Instant at = Instant.parse("2026-12-05T12:05:00Z");
+        client.recordWaste("V1", "L1", new BigDecimal("1.25"), "shelflife-expired-b2", at);
+        client.recordWaste("V1", "L1", new BigDecimal("10.00"), "shelflife-expired-b3", at);
         server.verify();
     }
 
