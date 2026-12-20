@@ -31,10 +31,10 @@ public interface SquareApi {
     Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId);
 
     /**
-     * Moves units of a variation at one Square location from in stock to waste. Square makes the
-     * change once per idempotency key, so repeating a call is safe.
+     * Moves units (or weight, like 1.25 lb) of a variation at one Square location from in stock to
+     * waste. Square makes the change once per idempotency key, so repeating a call is safe.
      */
-    void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+    void recordWaste(String variationId, String squareLocationId, BigDecimal quantity, String idempotencyKey,
             Instant occurredAt);
 
     /**

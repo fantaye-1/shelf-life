@@ -47,6 +47,17 @@ class QuantityTest {
     }
 
     @Test
+    void stockIsRoundedDownToStepsAndNeverNegative() {
+        assertThat(Quantity.stockInSteps(new BigDecimal("12.759"), 2)).isEqualTo(1275);
+        assertThat(Quantity.stockInSteps(new BigDecimal("2.9"), 0)).isEqualTo(2);
+        assertThat(Quantity.stockInSteps(new BigDecimal("7"), 2)).isEqualTo(700);
+        assertThat(Quantity.stockInSteps(new BigDecimal("0.004"), 2)).isZero();
+        assertThat(Quantity.stockInSteps(new BigDecimal("-3"), 2)).isZero();
+        assertThat(Quantity.stockInSteps(null, 0)).isZero();
+        assertThat(Quantity.stockInSteps(new BigDecimal("30000"), 5)).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
     void stepsReadBackAsAmounts() {
         assertThat(Quantity.of(125, 2)).isEqualByComparingTo("1.25");
         assertThat(Quantity.of(125, 2).toPlainString()).isEqualTo("1.25");

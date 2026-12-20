@@ -1,6 +1,7 @@
 package com.shelflife.inventory;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Objects;
 
 /**
@@ -43,6 +44,20 @@ public final class Quantity {
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("quantity is too large");
         }
+    }
+
+    /**
+     * A stock count from the point of sale in steps of the given scale, rounded down so ShelfLife
+     * never tracks more than is there. Null, zero and negative counts (Square allows overselling) are
+     * 0; a count too large for a batch is cut to the most a batch can hold.
+     */
+    public static int stockInSteps(BigDecimal stock, int scale) {
+        requireScale(scale);
+        if (stock == null || stock.signum() <= 0) {
+            return 0;
+        }
+        return stock.movePointRight(scale).setScale(0, RoundingMode.DOWN)
+                .min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValueExact();
     }
 
     /** Steps back to an amount: 125 with scale 2 is 1.25; 3 with scale 0 is 3. Null stays null. */

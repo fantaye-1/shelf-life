@@ -21,7 +21,7 @@ import org.springframework.web.client.RestClientResponseException;
 /**
  * Calls Square's REST API with the store's own access token. Everything is read-only except
  * {@link #ensureExpiryField()}, which adds the "Expiration date" field to the store's items once,
- * and {@link #recordWaste}, which takes expired units out of stock as waste.
+ * and {@link #recordWaste}, which takes expired stock out of stock as waste.
  */
 @Component
 public class SquareClient implements SquareApi {
@@ -239,14 +239,14 @@ public class SquareClient implements SquareApi {
     }
 
     @Override
-    public void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+    public void recordWaste(String variationId, String squareLocationId, BigDecimal quantity, String idempotencyKey,
             Instant occurredAt) {
         Map<String, Object> adjustment = new LinkedHashMap<>();
         adjustment.put("catalog_object_id", variationId);
         adjustment.put("location_id", squareLocationId);
         adjustment.put("from_state", "IN_STOCK");
         adjustment.put("to_state", "WASTE");
-        adjustment.put("quantity", Integer.toString(quantity));
+        adjustment.put("quantity", quantity.stripTrailingZeros().toPlainString());
         adjustment.put("occurred_at", occurredAt.toString());
         post("/v2/inventory/changes/batch-create", Map.of(
                 "idempotency_key", idempotencyKey,
