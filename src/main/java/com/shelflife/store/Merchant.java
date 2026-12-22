@@ -1,11 +1,17 @@
 package com.shelflife.store;
 
+import com.shelflife.billing.Entitlements;
+import com.shelflife.billing.Plan;
+import com.shelflife.billing.SubscriptionStatus;
 import com.shelflife.common.BaseEntity;
 import com.shelflife.common.Text;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Objects;
 
 /** A store owner's business: the tenant. Everything else belongs to exactly one merchant. */
 @Entity
@@ -32,11 +38,46 @@ public class Merchant extends BaseEntity {
     @Column(name = "sales_synced_until")
     private Instant salesSyncedUntil;
 
+    // Plan, trial and subscription status (M9). Nothing is enforced yet; the API reports them.
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private Plan plan;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subscription_status", nullable = false, length = 16)
+    private SubscriptionStatus subscriptionStatus;
+
+    @Column(name = "trial_ends_at")
+    private Instant trialEndsAt;
+
     protected Merchant() {
     }
 
+    /** A new store starts a free trial of every feature, on the Store plan until it picks one. */
     public Merchant(String name) {
         rename(name);
+        this.plan = Plan.STORE;
+        startTrial(Instant.now());
+    }
+
+    /** Starts (or restarts) the free trial from {@code now}. */
+    public void startTrial(Instant now) {
+        this.subscriptionStatus = SubscriptionStatus.TRIALING;
+        this.trialEndsAt = Objects.requireNonNull(now, "now").plus(Entitlements.TRIAL);
+    }
+
+    /**
+     * Sets the plan and status, as the billing provider reports them. A store can only be put on a
+     * trial through {@link #startTrial}, so a trial always has an end.
+     */
+    public void updateSubscription(Plan newPlan, SubscriptionStatus newStatus) {
+        Objects.requireNonNull(newPlan, "plan");
+        Objects.requireNonNull(newStatus, "status");
+        if (newStatus == SubscriptionStatus.TRIALING && subscriptionStatus != SubscriptionStatus.TRIALING) {
+            throw new IllegalArgumentException("Use startTrial to put a store on a trial");
+        }
+        this.plan = newPlan;
+        this.subscriptionStatus = newStatus;
     }
 
     public void rename(String newName) {
@@ -64,6 +105,18 @@ public class Merchant extends BaseEntity {
         if (until != null && (salesSyncedUntil == null || until.isAfter(salesSyncedUntil))) {
             salesSyncedUntil = until;
         }
+    }
+
+    public Plan getPlan() {
+        return plan;
+    }
+
+    public SubscriptionStatus getSubscriptionStatus() {
+        return subscriptionStatus;
+    }
+
+    public Instant getTrialEndsAt() {
+        return trialEndsAt;
     }
 
     public boolean isSquareConnected() {
