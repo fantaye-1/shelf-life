@@ -70,3 +70,8 @@ shelflife:
     sync-cron: "0 */15 * * * *"
     # When to take new Square sales off batches (UTC, Spring cron with seconds).
     sales-cron: "30 */5 * * * *"
+    webhook:
+      # From the webhook subscription in the Square Developer Console. Until both are set, /webhooks/square
+      # answers 404. The address must match the one typed in Square exactly.
+      signature-key: ${SQUARE_WEBHOOK_SIGNATURE_KEY:}
+      notification-url: ${SQUARE_WEBHOOK_URL:}
