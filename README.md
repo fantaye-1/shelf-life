@@ -17,6 +17,8 @@ docker compose up --build
 
 Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port) and sign in with `APP_USERNAME` and `APP_PASSWORD` from `.env`. The web container won't start without them; the password must be at least 12 characters and is stored only as a hash. The web app forwards `/api` calls to the API, and the data is kept in the `db-data` Docker volume between restarts. Stop with `Ctrl+C`, or `docker compose down` (add `-v` to also delete the data).
 
+Back up the database with `scripts/backup-db.sh` and put a backup back with `scripts/restore-db.sh <file>`; see [docs/small-server.md](docs/small-server.md#backups) for a nightly schedule.
+
 The app is only reachable from this computer. To use it from a phone, reach it over a private network such as [Tailscale](https://tailscale.com) (`tailscale serve --bg 8080` on the server), not a public port: the single shared login is basic sign-in until full accounts arrive in M8. Requests are rate-limited per address (about 20 a second, 10 a second for `/api`, with room for bursts); a client past that gets `429 Too Many Requests` for a few seconds.
 
 ## Connect your Square store
