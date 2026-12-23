@@ -36,3 +36,29 @@ At startup ShelfLife adds an "Expiration date" field to the items in the Square 
 date of the stock on the shelf there (like `12/31/2026`). On the next catalog sync (every 15 minutes)
 the units (or weight, for items sold by the pound) in stock that aren't in a batch yet become a batch with that date. Change the date when a
 new delivery comes in.
+
+## Backups
+
+Back up the database every night, and copy the backups off the server: a backup on the same disk is
+lost with the disk.
+
+```sh
+scripts/backup-db.sh   # writes backups/shelflife-<UTC time>.dump and keeps the newest 14
+```
+
+Run it daily at 3 AM with `crontab -e` (use the server's real shelf-life path):
+```
+0 3 * * * cd /home/you/shelf-life && scripts/backup-db.sh >> backups/backup.log 2>&1
+```
+Each backup is checked by reading it back before it is kept, and only this user can read it (it holds
+sales and cost data). Set `KEEP_BACKUPS` for more or fewer, or `BACKUP_DIR` for another folder, such
+as a mounted cloud drive. To copy them to your own computer now and then:
+`scp you@<server>:shelf-life/backups/*.dump .`
+
+To put a backup back (for example after a mistake, or on a new server after starting the stack once):
+```sh
+scripts/restore-db.sh backups/shelflife-20261222-080000Z.dump
+```
+It asks first, stops the API, loads the backup into a new database, and only swaps it in when the
+whole backup loaded; then it starts the API again. The data from before is kept as
+`shelflife_before_restore_<time>`, and the script prints how to drop it once everything looks right.
