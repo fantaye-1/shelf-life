@@ -22,7 +22,12 @@ export interface ExpiringBatch {
   expiresOn: string;
   daysUntilExpiry: number;
   window: ExpiryWindow;
+  /** Pieces, or a weight in `measureUnit`. */
   quantityRemaining: number;
+  /** The item's unit, like "lb", when it is sold by weight; null for pieces. */
+  measureUnit: string | null;
+  /** Decimal places this batch's quantities can have; 0 means whole numbers only. */
+  quantityScale: number;
   unitCostCents: number | null;
   valueAtRiskCents: number | null;
   status: BatchStatus;
@@ -45,6 +50,10 @@ export interface Item {
   sku: string | null;
   gtin: string | null;
   squareVariationId: string | null;
+  /** Square's unit, like "lb", when the item is sold by weight; null for pieces. */
+  measureUnit: string | null;
+  /** Decimal places the unit allows; null for pieces. */
+  measurePrecision: number | null;
   createdAt: string;
 }
 
@@ -112,7 +121,7 @@ export interface WasteRecorded {
   batch: Batch;
 }
 
-/** Waste in one calendar month at the store. `month` is yyyy-MM in the store's own time zone. */
+/** Waste in one calendar month at the store. `unitsWasted` is pieces only, never weights. `month` is yyyy-MM in the store's own time zone. */
 export interface WasteMonth {
   month: string;
   unitsWasted: number;
@@ -125,7 +134,11 @@ export interface WasteTopItem {
   itemId: string;
   itemName: string | null;
   sku: string | null;
+  /** Pieces only: 0 for an item sold by weight. */
   unitsWasted: number;
+  /** In the item's own unit: pieces, or a weight in `measureUnit` (null for pieces). */
+  quantityWasted: number;
+  measureUnit: string | null;
   knownLossCents: number;
   entriesWithUnknownLoss: number;
 }

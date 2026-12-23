@@ -26,7 +26,7 @@ jobs:
         run: ./mvnw -B verify
 
   web:
-    # Angular web app: unit tests in headless Chrome, then a production build.
+    # Angular web app: unit tests with Vitest (jsdom), then a production build.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -83,6 +83,46 @@ jobs:
             sleep 2
           done
           echo "Expected a problem+json 401 from the API, got $got"
+          exit 1
+      - name: Too many requests get 429, then the app answers again
+        run: |
+          # 100 quick API calls: past the burst, nginx answers 429 with a problem+json body.
+          seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code} %{content_type}\n' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items > codes.txt
+          sort codes.txt | uniq -c
+          grep -q '^429 application/problem+json' codes.txt
+          # Password guessing is slowed down the same way.
+          seq 150 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -u "$APP_USERNAME:wrong-password-123" http://localhost:8080/ > guesses.txt
+          sort guesses.txt | uniq -c
+          grep -q '^429$' guesses.txt
+          sleep 15
+          curl -fsS -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/ | grep -q '<sl-root>'
+          got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items)
+          case "$got" in "401 application/problem+json"*) ;; *) echo "Expected the API's own 401 again, got $got"; exit 1;; esac
+      - name: A backup brings deleted data back, and the API runs on it
+        run: |
+          sql() { docker compose exec -T db psql -U shelflife -d "${2:-shelflife}" -v ON_ERROR_STOP=1 -tAc "$1"; }
+          id=00000000-0000-0000-0000-0000000000b1
+          sql "INSERT INTO merchant (id, name, created_at, updated_at) VALUES ('$id', 'Backup check', now(), now())"
+          BACKUP_DIR=ci-backups scripts/backup-db.sh
+          sleep 1
+          # Only the newest backups are kept.
+          BACKUP_DIR=ci-backups KEEP_BACKUPS=1 scripts/backup-db.sh
+          test "$(ls ci-backups | wc -l)" = "1"
+          test "$(stat -c %a ci-backups/shelflife-*.dump)" = "600"
+          sql "DELETE FROM merchant WHERE id = '$id'"
+          # A damaged backup is refused and changes nothing.
+          head -c 200 ci-backups/shelflife-*.dump > damaged.dump
+          if scripts/restore-db.sh damaged.dump --yes; then echo "A damaged backup was restored"; exit 1; fi
+          scripts/restore-db.sh ci-backups/shelflife-*.dump --yes
+          test "$(sql "SELECT name FROM merchant WHERE id = '$id'")" = "Backup check"
+          # The data from before the restore is kept in its own database.
+          test "$(sql "SELECT count(*) FROM pg_database WHERE datname LIKE 'shelflife_before_restore_%'" postgres)" = "1"
+          for i in $(seq 1 90); do
+            got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -u "$APP_USERNAME:$APP_PASSWORD" http://localhost:8080/api/items || true)
+            case "$got" in "401 application/problem+json"*) exit 0;; esac
+            sleep 2
+          done
+          echo "The API didn't come back after the restore, got $got"
           exit 1
       - name: Logs on failure
         if: failure()

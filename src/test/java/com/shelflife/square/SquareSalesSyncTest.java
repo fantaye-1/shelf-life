@@ -142,6 +142,111 @@ class SquareSalesSyncTest {
     }
 
     @Test
+    void salesByWeightTakeWeightOffTheSoonestExpiringBatchFirst() {
+        UUID beef = beefByThePound(2);
+        sales.sync();
+        UUID later = weighedBatch(beef, 10, 500, 2);
+        UUID sooner = weighedBatch(beef, 3, 150, 2);
+        // "2" is two pounds, not two steps of 0.01 lb.
+        sell("O-beef", "L-catalpa", Instant.now(), line("V-beef", "2"), line("V-beef", "1.25"), line("V-milk", "1"));
+
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(remaining(sooner)).isZero();
+        assertThat(status(sooner)).isEqualTo(BatchStatus.SOLD_OUT);
+        assertThat(remaining(later)).isEqualTo(325);
+        assertThat(history(later)).extracting(BatchEvent::getAction, BatchEvent::getQuantity)
+                .containsExactly(tuple(BatchAction.SOLD, 50), tuple(BatchAction.SOLD, 125));
+        assertThat(result.weighed()).isEqualTo(new SquareSalesSync.Weighed(2, 0, 0, 0));
+        assertThat(result.batchesSoldOut()).isEqualTo(1);
+        assertThat(result.unitsApplied()).isZero();
+        assertThat(result.unitsUntracked()).isEqualTo(1);
+        assertThat(result.linesSkipped()).isZero();
+    }
+
+    @Test
+    void weightSoldBeyondTheBatchesIsCountedNotFailed() {
+        UUID beef = beefByThePound(2);
+        sales.sync();
+        UUID batch = weighedBatch(beef, 3, 100, 2);
+        sell("O-beef", "L-catalpa", Instant.now(),
+                line("V-beef", "1.5"),
+                line("V-beef", "0.75"),
+                line("V-beef", "0.125"));
+
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(status(batch)).isEqualTo(BatchStatus.SOLD_OUT);
+        assertThat(result.weighed()).isEqualTo(new SquareSalesSync.Weighed(1, 2, 0, 0));
+        // More decimals than Square allows for the item can't be read, so that line is skipped.
+        assertThat(result.linesSkipped()).isEqualTo(1);
+        assertThat(result.unitsUntracked()).isZero();
+    }
+
+    @Test
+    void piecesAndWeightAreNeverMixed() {
+        UUID beef = beefByThePound(2);
+        sales.sync();
+        UUID beefInPieces = batch(beef, store, 3, 5);
+        UUID milkInWeight = weighedBatch(milk, 3, 500, 2);
+        sell("O-mixed", "L-catalpa", Instant.now(), line("V-beef", "2"), line("V-milk", "1"));
+
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(remaining(beefInPieces)).isEqualTo(5);
+        assertThat(remaining(milkInWeight)).isEqualTo(500);
+        assertThat(history(beefInPieces)).isEmpty();
+        assertThat(history(milkInWeight)).isEmpty();
+        assertThat(result.weighed()).isEqualTo(new SquareSalesSync.Weighed(0, 1, 0, 0));
+        assertThat(result.unitsUntracked()).isEqualTo(1);
+    }
+
+    @Test
+    void returnedWeightGoesBackOnTheBatchItCameFromAndNeverMoreThanTheSaleTook() {
+        UUID beef = beefByThePound(2);
+        sales.sync();
+        UUID batch = weighedBatch(beef, 3, 150, 2);
+        sell("O-sale", "L-catalpa", Instant.now(), line("u1", "V-beef", "1.5"));
+        sales.sync();
+        assertThat(status(batch)).isEqualTo(BatchStatus.SOLD_OUT);
+
+        giveBack("O-ret1", "L-catalpa", Instant.now(), returned("O-sale", "u1", "V-beef", "0.75"));
+        SquareSalesSync.Result first = sales.sync();
+
+        assertThat(remaining(batch)).isEqualTo(75);
+        assertThat(status(batch)).isEqualTo(BatchStatus.ACTIVE);
+        assertThat(first.weighed()).isEqualTo(new SquareSalesSync.Weighed(0, 0, 1, 0));
+        assertThat(first.unitsReturned()).isZero();
+
+        giveBack("O-ret2", "L-catalpa", Instant.now(),
+                returned("O-sale", "u1", "V-beef", "1"),
+                returned("O-before-counting", "u9", "V-beef", "0.5"));
+        SquareSalesSync.Result second = sales.sync();
+
+        assertThat(remaining(batch)).isEqualTo(150);
+        assertThat(second.weighed()).isEqualTo(new SquareSalesSync.Weighed(0, 0, 1, 2));
+        assertThat(second.returnsUntracked()).isZero();
+        assertThat(second.linesSkipped()).isZero();
+    }
+
+    @Test
+    void aReturnIsReadInTheBatchsStepsEvenIfTheItemIsNowSoldByThePiece() {
+        UUID beef = beefByThePound(2);
+        sales.sync();
+        UUID batch = weighedBatch(beef, 3, 500, 2);
+        sell("O-sale", "L-catalpa", Instant.now(), line("u1", "V-beef", "1.25"));
+        sales.sync();
+        square.variations.removeIf(variation -> variation.id().equals("V-beef"));
+        square.variations.add(new SquareVariation("V-beef", "Beef", "Regular", null, null, false));
+        catalog.sync();
+
+        giveBack("O-ret", "L-catalpa", Instant.now(), returned("O-sale", "u1", "V-beef", "1.25"));
+        sales.sync();
+
+        assertThat(remaining(batch)).isEqualTo(500);
+    }
+
+    @Test
     void aReturnPutsUnitsBackOnTheBatchesTheSaleTookFromSoonestExpiryFirst() {
         sales.sync();
         UUID sooner = batch(kolo, store, 3, 3);
@@ -256,12 +361,30 @@ class SquareSalesSyncTest {
     }
 
     @Test
-    void onlyWholePositiveQuantitiesCount() {
-        assertThat(SquareSalesSync.wholeUnits(new BigDecimal("2.000"))).isEqualTo(2);
-        assertThat(SquareSalesSync.wholeUnits(new BigDecimal("0.5"))).isNull();
-        assertThat(SquareSalesSync.wholeUnits(BigDecimal.ZERO)).isNull();
-        assertThat(SquareSalesSync.wholeUnits(new BigDecimal("-1"))).isNull();
-        assertThat(SquareSalesSync.wholeUnits(null)).isNull();
+    void quantitiesAreReadInTheItemsStepsAndOthersAreRefused() {
+        assertThat(SquareSalesSync.steps(new BigDecimal("2.000"), 0)).isEqualTo(2);
+        assertThat(SquareSalesSync.steps(new BigDecimal("0.5"), 0)).isNull();
+        assertThat(SquareSalesSync.steps(new BigDecimal("2"), 2)).isEqualTo(200);
+        assertThat(SquareSalesSync.steps(new BigDecimal("1.25000"), 2)).isEqualTo(125);
+        assertThat(SquareSalesSync.steps(new BigDecimal("1.255"), 2)).isNull();
+        assertThat(SquareSalesSync.steps(BigDecimal.ZERO, 0)).isNull();
+        assertThat(SquareSalesSync.steps(new BigDecimal("-1"), 2)).isNull();
+        assertThat(SquareSalesSync.steps(new BigDecimal("99999999999"), 2)).isNull();
+        assertThat(SquareSalesSync.steps(null, 0)).isNull();
+    }
+
+    /** Adds beef, sold in Square by the pound with that many decimals, and returns its item id. */
+    private UUID beefByThePound(int precision) {
+        square.variations.add(new SquareVariation("V-beef", "Beef", "Regular", null, null, false, null, null,
+                new SquareApi.Measure("lb", precision)));
+        catalog.sync();
+        return items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow().getId();
+    }
+
+    /** A batch kept in weight: 125 steps with scale 2 is 1.25 lb. */
+    private UUID weighedBatch(UUID item, int daysToExpiry, int steps, int scale) {
+        return batches.save(new Batch(merchantId, item, store, LocalDate.now().plusDays(daysToExpiry), steps, null,
+                scale)).getId();
     }
 
     private UUID batch(UUID item, UUID location, int daysToExpiry, int quantity) {

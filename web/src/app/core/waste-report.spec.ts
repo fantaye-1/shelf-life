@@ -44,9 +44,13 @@ describe('noWaste', () => {
   };
 
   it('is true only when nothing was thrown away', () => {
-    expect(noWaste(base)).toBeTrue();
-    expect(noWaste({ ...base, unitsWasted: 2 })).toBeFalse();
-    expect(noWaste({ ...base, entriesWithUnknownLoss: 1 })).toBeFalse();
+    expect(noWaste(base)).toBe(true);
+    expect(noWaste({ ...base, unitsWasted: 2 })).toBe(false);
+    expect(noWaste({ ...base, entriesWithUnknownLoss: 1 })).toBe(false);
+  });
+
+  it('counts waste of items sold by weight, which adds no units', () => {
+    expect(noWaste({ ...base, knownLossCents: 449 })).toBe(false);
   });
 });
 

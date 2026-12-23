@@ -51,6 +51,9 @@
       <div>
         <span class="big">{{ r.unitsWasted }}</span>
         <span>{{ r.unitsWasted === 1 ? 'unit' : 'units' }} wasted</span>
+        @if (hasWeighedItems()) {
+          <span class="muted">not counting items sold by weight</span>
+        }
       </div>
     </section>
 
@@ -68,7 +71,9 @@
               </div>
               <div class="bar" aria-hidden="true"><span [style.width.%]="b.percent"></span></div>
               <div class="meta">
-                <span>{{ b.unitsWasted }} {{ b.unitsWasted === 1 ? 'unit' : 'units' }}</span>
+                @if (b.unitsWasted > 0 || (b.knownLossCents === 0 && b.entriesWithUnknownLoss === 0)) {
+                  <span>{{ b.unitsWasted }} {{ b.unitsWasted === 1 ? 'unit' : 'units' }}</span>
+                }
                 @if (b.entriesWithUnknownLoss > 0) {
                   <span>{{ b.entriesWithUnknownLoss }} without a cost</span>
                 }
@@ -92,7 +97,7 @@
                   @if (t.sku) {
                     <span>SKU {{ t.sku }}</span>
                   }
-                  <span>{{ t.unitsWasted }} {{ t.unitsWasted === 1 ? 'unit' : 'units' }}</span>
+                  <span>{{ quantityWithNoun(t.quantityWasted, t.measureUnit) }}</span>
                   @if (t.entriesWithUnknownLoss > 0) {
                     <span>{{ t.entriesWithUnknownLoss }} without a cost</span>
                   }

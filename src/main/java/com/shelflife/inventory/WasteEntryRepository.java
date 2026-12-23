@@ -23,7 +23,7 @@ public interface WasteEntryRepository extends Repository<WasteEntry, UUID> {
      * The join also matches on merchant, so another store's batch can never be counted.
      */
     @Query("""
-            select new com.shelflife.inventory.WastedUnits(b.itemId, w.quantity, w.lossCents, w.recordedAt)
+            select new com.shelflife.inventory.WastedUnits(b.itemId, w.quantity, w.quantityScale, w.lossCents, w.recordedAt)
             from WasteEntry w join Batch b on b.id = w.batchId and b.merchantId = w.merchantId
             where w.merchantId = :merchantId and b.locationId = :locationId
               and w.recordedAt >= :from and w.recordedAt < :to

@@ -3,6 +3,7 @@ package com.shelflife.inventory;
 import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.store.Location;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -47,9 +48,12 @@ public class ExpiredStockPuller {
         this.clock = clock;
     }
 
-    /** One expired batch to take off the shelf. {@code lossCents} is null when the cost is unknown. */
-    public record ToPull(java.util.UUID batchId, String itemName, String sku, LocalDate expiresOn, int quantity,
-            Long lossCents) {
+    /**
+     * One expired batch to take off the shelf. {@code quantity} is pieces, or a weight in
+     * {@code measureUnit} (null for pieces). {@code lossCents} is null when the cost is unknown.
+     */
+    public record ToPull(java.util.UUID batchId, String itemName, String sku, LocalDate expiresOn,
+            BigDecimal quantity, String measureUnit, Long lossCents) {
     }
 
     /** The open batches at this store whose expiry date is before the store's today. Changes nothing. */
@@ -61,16 +65,16 @@ public class ExpiredStockPuller {
                 continue;
             }
             Item item = items.findByMerchantIdAndId(location.getMerchantId(), batch.getItemId()).orElse(null);
-            Long loss = batch.getUnitCostCents() == null ? null
-                    : Money.times(batch.getUnitCostCents(), batch.getQuantityRemaining());
             result.add(new ToPull(batch.getId(), item == null ? null : item.getName(),
-                    item == null ? null : item.getSku(), batch.getExpiresOn(), batch.getQuantityRemaining(), loss));
+                    item == null ? null : item.getSku(), batch.getExpiresOn(),
+                    batch.amount(batch.getQuantityRemaining()), item == null ? null : item.getMeasureUnit(),
+                    batch.costOf(batch.getQuantityRemaining())));
         }
         return result;
     }
 
     /**
-     * Writes these batches off as waste and takes the units out of Square's stock. Each batch is
+     * Writes these batches off as waste and takes the units or weight out of Square's stock. Each batch is
      * handled on its own: one that fails is logged and stays open, so the next morning tries again.
      *
      * @return how many batches were pulled
@@ -98,9 +102,13 @@ public class ExpiredStockPuller {
         int quantity = batch.getQuantityRemaining();
         Item item = items.findByMerchantIdAndId(location.getMerchantId(), batch.getItemId()).orElse(null);
         StockRemover pos = remover.getIfAvailable();
-        if (pos != null && item != null) {
-            int removed = pos.removeAsWaste(item, location, quantity, "shelflife-expired-" + batchId);
-            log.info("Took {} of {} expired units of item {} out of Square stock", removed, quantity, item.getId());
+        // Square counts the item the way it is sold now. A batch kept in other steps (logged in pieces
+        // before the item was sold by the pound) would take the wrong amount, so Square is left alone.
+        if (pos != null && item != null && batch.getQuantityScale() == item.quantityScale()) {
+            BigDecimal amount = batch.amount(quantity);
+            BigDecimal removed = pos.removeAsWaste(item, location, amount, "shelflife-expired-" + batchId);
+            log.info("Took {} of {} expired of item {} out of Square stock", removed.toPlainString(),
+                    Quantity.format(amount, item.getMeasureUnit()), item.getId());
         }
         Instant now = clock.instant();
         waste.save(batch.recordWaste(quantity, now));

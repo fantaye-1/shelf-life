@@ -3,6 +3,7 @@ package com.shelflife.square;
 import com.shelflife.catalog.Gtin;
 import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
+import com.shelflife.square.SquareApi.Measure;
 import com.shelflife.square.SquareApi.SquareLocation;
 import com.shelflife.square.SquareApi.SquareMerchant;
 import com.shelflife.square.SquareApi.SquareVariation;
@@ -101,6 +102,7 @@ public class SquareCatalogSync {
                 item.linkSquare(variation.id());
                 item.changeSku(sku(variation));
                 item.changeGtin(gtin(variation));
+                sellBy(item, variation);
                 items.save(item);
                 itemsAdded++;
             }
@@ -153,14 +155,28 @@ public class SquareCatalogSync {
     private static boolean updateItem(Item item, String name, SquareVariation variation) {
         String sku = sku(variation);
         String gtin = gtin(variation);
+        Measure measure = variation.measure();
         boolean changed = !item.getName().equals(name) || !Objects.equals(item.getSku(), sku)
-                || !Objects.equals(item.getGtin(), gtin);
+                || !Objects.equals(item.getGtin(), gtin)
+                || !Objects.equals(item.getMeasureUnit(), measure == null ? null : measure.unit())
+                || !Objects.equals(item.getMeasurePrecision(), measure == null ? null : measure.precision());
         if (changed) {
             item.rename(name);
             item.changeSku(sku);
             item.changeGtin(gtin);
+            sellBy(item, variation);
         }
         return changed;
+    }
+
+    /** Sold by the piece, or by Square's measure (such as by the pound) when the variation has one. */
+    private static void sellBy(Item item, SquareVariation variation) {
+        Measure measure = variation.measure();
+        if (measure == null) {
+            item.sellBy(null, null);
+        } else {
+            item.sellBy(measure.unit(), measure.precision());
+        }
     }
 
     /** "Kolo — Almi 1/2 KG"; Square's default variation name "Regular" is left off. */

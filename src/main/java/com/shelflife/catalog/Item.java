@@ -33,6 +33,14 @@ public class Item extends BaseEntity {
     @Column(name = "square_expires_on")
     private LocalDate squareExpiresOn;
 
+    /** Square's unit when the item is sold by weight or another measure, like "lb"; null when sold by the piece. */
+    @Column(name = "measure_unit", length = 16)
+    private String measureUnit;
+
+    /** Decimal places Square allows for {@link #measureUnit}; null when sold by the piece. */
+    @Column(name = "measure_precision")
+    private Integer measurePrecision;
+
     protected Item() {
     }
 
@@ -76,6 +84,45 @@ public class Item extends BaseEntity {
 
     public String getGtin() {
         return gtin;
+    }
+
+    /**
+     * Marks the item as sold by a measure such as "lb" with that many decimal places, or by the
+     * piece when {@code unit} is null.
+     */
+    public void sellBy(String unit, Integer precision) {
+        String label = Text.blankToNull(unit);
+        if (label == null) {
+            this.measureUnit = null;
+            this.measurePrecision = null;
+            return;
+        }
+        if (label.length() > 16) {
+            throw new IllegalArgumentException("measure unit is longer than 16 characters");
+        }
+        if (precision == null || precision < 0 || precision > 5) {
+            throw new IllegalArgumentException("measure precision must be 0 to 5");
+        }
+        this.measureUnit = label;
+        this.measurePrecision = precision;
+    }
+
+    /** True when Square sells the item by weight or another measure rather than by the piece. */
+    public boolean isSoldByMeasure() {
+        return measureUnit != null;
+    }
+
+    /** Decimal places this item's quantities are kept with: 0 for pieces, 2 when weighed to 0.01 lb. */
+    public int quantityScale() {
+        return isSoldByMeasure() ? measurePrecision : 0;
+    }
+
+    public String getMeasureUnit() {
+        return measureUnit;
+    }
+
+    public Integer getMeasurePrecision() {
+        return measurePrecision;
     }
 
     public LocalDate getSquareExpiresOn() {

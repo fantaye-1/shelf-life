@@ -1,9 +1,11 @@
 package com.shelflife.inventory;
 
+import com.shelflife.catalog.Item;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.store.Location;
 import com.shelflife.store.LocationRepository;
 import com.shelflife.web.NotFoundException;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -43,12 +45,15 @@ public class BatchService {
 
     public BatchResponse log(UUID merchantId, BatchRequest request) {
         // Both checks answer 404 for another store's ids, so ids of other stores are never revealed.
-        items.findByMerchantIdAndId(merchantId, request.itemId())
+        Item item = items.findByMerchantIdAndId(merchantId, request.itemId())
                 .orElseThrow(() -> new NotFoundException("Item", request.itemId()));
         Location location = location(merchantId, request.locationId());
+        // An item sold by weight is kept in its unit's smallest step (0.01 lb); anything else in pieces.
+        int scale = item.quantityScale();
+        int quantity = Quantity.toSteps(request.quantity(), scale, item.getMeasureUnit());
         Batch batch = batches.save(new Batch(merchantId, request.itemId(), request.locationId(),
-                request.expiresOn(), request.quantity(), request.unitCostCents()));
-        events.save(BatchEvent.moved(batch, BatchAction.LOGGED, request.quantity(), clock.instant()));
+                request.expiresOn(), quantity, request.unitCostCents(), scale));
+        events.save(BatchEvent.moved(batch, BatchAction.LOGGED, quantity, clock.instant()));
         return BatchResponse.of(batch, location.today(clock));
     }
 
@@ -72,9 +77,9 @@ public class BatchService {
     /** What happened to one batch in the app, oldest first. */
     @Transactional(readOnly = true)
     public List<BatchEventResponse> history(UUID merchantId, UUID batchId) {
-        batch(merchantId, batchId);
+        int scale = batch(merchantId, batchId).getQuantityScale();
         return events.findAllByMerchantIdAndBatchIdOrderBySeqAsc(merchantId, batchId)
-                .stream().map(BatchEventResponse::of).toList();
+                .stream().map(event -> BatchEventResponse.of(event, scale)).toList();
     }
 
     /** Marks a batch down. Marking down again is harmless and adds nothing to the history. */
@@ -88,8 +93,10 @@ public class BatchService {
         return view(merchantId, batch);
     }
 
-    public BatchResponse recordSale(UUID merchantId, UUID batchId, int quantity) {
+    /** Records a sale of {@code amount}: pieces, or a weight like 0.5 for a batch kept in weight. */
+    public BatchResponse recordSale(UUID merchantId, UUID batchId, BigDecimal amount) {
         Batch batch = batch(merchantId, batchId);
+        int quantity = Quantity.toSteps(amount, batch.getQuantityScale(), null);
         batch.recordSale(quantity);
         events.save(BatchEvent.moved(batch, BatchAction.SOLD, quantity, clock.instant()));
         return view(merchantId, batch);
