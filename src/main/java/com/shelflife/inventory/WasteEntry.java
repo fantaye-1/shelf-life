@@ -22,6 +22,10 @@ public class WasteEntry extends BaseEntity {
     @Column(nullable = false, updatable = false)
     private int quantity;
 
+    /** Decimal places of {@link #quantity}, copied from the batch: 0 for pieces, 2 for 0.01 lb. */
+    @Column(name = "quantity_scale", nullable = false, updatable = false)
+    private int quantityScale;
+
     @Column(name = "loss_cents", updatable = false)
     private Long lossCents;
 
@@ -31,10 +35,11 @@ public class WasteEntry extends BaseEntity {
     protected WasteEntry() {
     }
 
-    WasteEntry(UUID merchantId, UUID batchId, int quantity, Long lossCents, Instant recordedAt) {
+    WasteEntry(UUID merchantId, UUID batchId, int quantity, int quantityScale, Long lossCents, Instant recordedAt) {
         this.merchantId = Objects.requireNonNull(merchantId, "merchantId is required");
         this.batchId = Objects.requireNonNull(batchId, "batch must be saved before recording waste");
         this.quantity = quantity;
+        this.quantityScale = quantityScale;
         this.lossCents = lossCents;
         this.recordedAt = recordedAt;
     }
@@ -49,6 +54,10 @@ public class WasteEntry extends BaseEntity {
 
     public int getQuantity() {
         return quantity;
+    }
+
+    public int getQuantityScale() {
+        return quantityScale;
     }
 
     /** Null when the batch had no unit cost, so the loss is unknown (not zero). */

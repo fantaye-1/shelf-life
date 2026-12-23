@@ -2,7 +2,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ExpiringReport, StoreLocation } from '../core/api.models';
+import { ExpiringBatch, ExpiringReport, StoreLocation } from '../core/api.models';
 import { merchantInterceptor } from '../core/merchant.interceptor';
 import { MerchantStore } from '../core/merchant.store';
 import { ExpiringComponent } from './expiring.component';
@@ -26,12 +26,12 @@ function report(overrides: Partial<ExpiringReport> = {}): ExpiringReport {
     batches: [
       {
         batchId: 'c1', itemId: 'i1', itemName: 'Whole milk 1 gal', sku: null, expiresOn: '2026-11-23',
-        daysUntilExpiry: -2, window: 'EXPIRED', quantityRemaining: 3, unitCostCents: 411,
+        daysUntilExpiry: -2, window: 'EXPIRED', quantityRemaining: 3, measureUnit: null, quantityScale: 0, unitCostCents: 411,
         valueAtRiskCents: 1233, status: 'ACTIVE',
       },
       {
         batchId: 'c2', itemId: 'i2', itemName: 'Injera pack', sku: 'INJ-1', expiresOn: '2026-11-27',
-        daysUntilExpiry: 2, window: 'NEXT_3_DAYS', quantityRemaining: 5, unitCostCents: null,
+        daysUntilExpiry: 2, window: 'NEXT_3_DAYS', quantityRemaining: 5, measureUnit: null, quantityScale: 0, unitCostCents: null,
         valueAtRiskCents: null, status: 'MARKED_DOWN',
       },
     ],
@@ -217,6 +217,37 @@ describe('ExpiringComponent', () => {
       expect(text(fixture)).toContain('Recorded 1 × Whole milk 1 gal sold.');
     });
 
+    it('shows and takes weights for a batch kept in weight', () => {
+      const fixture = start();
+      backend.expectOne('/api/locations').flush([DAYTON]);
+      const beef: ExpiringBatch = {
+        ...report().batches[0], batchId: 'c3', itemName: 'Ground beef', quantityRemaining: 2.25,
+        measureUnit: 'lb', quantityScale: 2,
+      };
+      expectReport(DAYTON.id, '7').flush(report({ batches: [beef] }));
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('2.25 lb left');
+
+      const input = openFirst(fixture);
+      expect(input.value).toBe('2.25');
+      expect(input.getAttribute('inputmode')).toBe('decimal');
+      expect(text(fixture)).toContain('How much (lb)');
+
+      typeQuantity(fixture, input, '3');
+      button(fixture, 'Thrown away').click();
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('Only 2.25 lb left in this batch.');
+
+      typeQuantity(fixture, input, '0.75');
+      button(fixture, 'Thrown away').click();
+      const req = backend.expectOne('/api/batches/c3/waste');
+      expect(req.request.body).toEqual({ quantity: 0.75 });
+      req.flush({ waste: { id: 'w3', batchId: 'c3', quantity: 0.75, lossCents: 449, recordedAt: '2026-11-25T20:00:00Z' } });
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('Recorded 0.75 lb of Ground beef thrown away: $4.49 lost.');
+    });
+
     it('marks down and sells out without a quantity', () => {
       const fixture = loaded();
       openFirst(fixture);
@@ -263,7 +294,7 @@ describe('ExpiringComponent', () => {
       );
       fixture.detectChanges();
       expect(el(fixture).querySelector('.actions')?.textContent).toContain('can no longer change');
-      expect(fixture.componentInstance.actionBusy()).toBeFalse();
+      expect(fixture.componentInstance.actionBusy()).toBe(false);
     });
 
     it("shows the batch's history newest first, on the store's clock", () => {
@@ -312,7 +343,7 @@ describe('ExpiringComponent', () => {
       );
       fixture.detectChanges();
       expect(el(fixture).querySelector('.actions')?.textContent).toContain('Batch not found');
-      expect(button(fixture, 'Show history').disabled).toBeFalse();
+      expect(button(fixture, 'Show history').disabled).toBe(false);
     });
 
     it('drops a history answer that arrives after the panel closed', () => {

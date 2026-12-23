@@ -39,6 +39,11 @@ public class FakeSquare implements SquareApi {
         stock.computeIfAbsent(squareLocationId, id -> new HashMap<>()).put(variationId, BigDecimal.valueOf(units));
     }
 
+    /** Stock of an item sold by weight, like "12.75" lb. */
+    void stock(String squareLocationId, String variationId, String amount) {
+        stock.computeIfAbsent(squareLocationId, id -> new HashMap<>()).put(variationId, new BigDecimal(amount));
+    }
+
     @Override
     public SquareMerchant merchant() {
         return merchant;
@@ -72,11 +77,11 @@ public class FakeSquare implements SquareApi {
     }
 
     @Override
-    public void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+    public void recordWaste(String variationId, String squareLocationId, BigDecimal quantity, String idempotencyKey,
             Instant occurredAt) {
-        wasted.add(variationId + "@" + squareLocationId + " x" + quantity + " " + idempotencyKey);
+        wasted.add(variationId + "@" + squareLocationId + " x" + quantity.toPlainString() + " " + idempotencyKey);
         Map<String, BigDecimal> atLocation = stock.computeIfAbsent(squareLocationId, id -> new HashMap<>());
-        atLocation.merge(variationId, BigDecimal.valueOf(-quantity), BigDecimal::add);
+        atLocation.merge(variationId, quantity.negate(), BigDecimal::add);
     }
 
     @Override

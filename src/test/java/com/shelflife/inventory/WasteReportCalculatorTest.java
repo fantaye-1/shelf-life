@@ -34,6 +34,38 @@ class WasteReportCalculatorTest {
     }
 
     @Test
+    void weightsCountInDollarsAndPerItemButNeverAsPieces() {
+        UUID beef = UUID.randomUUID();
+        Item beefItem = new Item(MERCHANT, "Ground beef");
+        beefItem.sellBy("lb", 2);
+        Map<UUID, Item> items = Map.of(MILK, ITEMS.get(MILK), beef, beefItem);
+
+        WasteReport report = WasteReportCalculator.build(STORE, "Dayton", NEW_YORK, YearMonth.of(2026, 11),
+                YearMonth.of(2026, 11), List.of(
+                        waste(MILK, 2, 500L, "2026-11-10T15:00:00Z"),
+                        new WastedUnits(beef, 125, 2, 749L, Instant.parse("2026-11-11T15:00:00Z")),
+                        new WastedUnits(beef, 50, 2, null, Instant.parse("2026-11-12T15:00:00Z"))),
+                items, 5);
+
+        assertThat(report.unitsWasted()).isEqualTo(2);
+        assertThat(report.months().get(0).unitsWasted()).isEqualTo(2);
+        assertThat(report.knownLossCents()).isEqualTo(1249);
+        assertThat(report.entriesWithUnknownLoss()).isEqualTo(1);
+
+        WasteReport.TopItem top = report.topItems().get(0);
+        assertThat(top.itemName()).isEqualTo("Ground beef");
+        assertThat(top.unitsWasted()).isZero();
+        assertThat(top.quantityWasted()).isEqualByComparingTo("1.75");
+        assertThat(top.measureUnit()).isEqualTo("lb");
+        assertThat(top.knownLossCents()).isEqualTo(749);
+
+        WasteReport.TopItem milk = report.topItems().get(1);
+        assertThat(milk.unitsWasted()).isEqualTo(2);
+        assertThat(milk.quantityWasted()).isEqualByComparingTo("2");
+        assertThat(milk.measureUnit()).isNull();
+    }
+
+    @Test
     void monthStartsAtTheStoresMidnight() {
         assertThat(WasteReportCalculator.startOf(YearMonth.of(2026, 11), NEW_YORK))
                 .isEqualTo(Instant.parse("2026-11-01T04:00:00Z"));

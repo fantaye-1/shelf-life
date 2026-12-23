@@ -1,6 +1,7 @@
 package com.shelflife.inventory;
 
 import com.shelflife.catalog.Item;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -15,6 +16,7 @@ import java.util.UUID;
 /**
  * The waste report's arithmetic, kept free of Spring and the database so it is easy to test.
  * Money stays in whole cents; entries with no cost count toward units and the unknown count, never as $0.
+ * Only items sold by the piece add to the unit counts; weights are kept per item.
  */
 final class WasteReportCalculator {
 
@@ -41,9 +43,10 @@ final class WasteReportCalculator {
             if (monthTally == null) {
                 continue; // outside the window; the query should not return these
             }
-            monthTally.add(entry);
-            total.add(entry);
-            byItem.computeIfAbsent(entry.itemId(), id -> new Tally()).add(entry);
+            boolean pieces = isSoldByThePiece(itemsById.get(entry.itemId()));
+            monthTally.add(entry, pieces);
+            total.add(entry, pieces);
+            byItem.computeIfAbsent(entry.itemId(), id -> new Tally()).add(entry, pieces);
         }
 
         List<WasteReport.Month> months = new ArrayList<>();
@@ -55,7 +58,8 @@ final class WasteReportCalculator {
                     Item item = itemsById.get(e.getKey());
                     Tally t = e.getValue();
                     return new WasteReport.TopItem(e.getKey(), item == null ? null : item.getName(),
-                            item == null ? null : item.getSku(), t.units, t.knownLossCents, t.unknown);
+                            item == null ? null : item.getSku(), t.units, t.quantity,
+                            item == null ? null : item.getMeasureUnit(), t.knownLossCents, t.unknown);
                 })
                 .sorted(Comparator.comparingLong(WasteReport.TopItem::knownLossCents).reversed()
                         .thenComparing(Comparator.comparingInt(WasteReport.TopItem::unitsWasted).reversed())
@@ -68,13 +72,22 @@ final class WasteReportCalculator {
                 total.knownLossCents, total.unknown, top);
     }
 
+    /** A gone item's waste was logged before weights existed, so it was pieces. */
+    private static boolean isSoldByThePiece(Item item) {
+        return item == null || !item.isSoldByMeasure();
+    }
+
     private static final class Tally {
         int units;
+        BigDecimal quantity = BigDecimal.ZERO;
         long knownLossCents;
         int unknown;
 
-        void add(WastedUnits entry) {
-            units = Math.addExact(units, entry.quantity());
+        void add(WastedUnits entry, boolean pieces) {
+            if (pieces) {
+                units = Math.addExact(units, entry.quantity());
+            }
+            quantity = quantity.add(Quantity.of(entry.quantity(), entry.quantityScale()));
             if (entry.lossCents() == null) {
                 unknown++;
             } else {

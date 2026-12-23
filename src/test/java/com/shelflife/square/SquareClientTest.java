@@ -70,7 +70,7 @@ class SquareClientTest {
 
     @Test
     void followsCatalogPagesAndSkipsDeletedObjects() {
-        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM"))
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT"))
                 .andRespond(json("""
                         {"objects": [
                           {"type": "ITEM", "id": "I1", "item_data": {"name": "Kolo", "variations": [
@@ -80,7 +80,7 @@ class SquareClientTest {
                           {"type": "ITEM", "id": "I2", "is_deleted": true, "item_data": {"name": "Deleted item",
                             "variations": [{"id": "V9", "item_variation_data": {"name": "Regular"}}]}}
                         ], "cursor": "page2"}"""));
-        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM&cursor=page2"))
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT&cursor=page2"))
                 .andRespond(json("""
                         {"objects": [
                           {"type": "ITEM", "id": "I3", "item_data": {"name": "Old tea", "is_archived": true, "variations": [
@@ -92,6 +92,63 @@ class SquareClientTest {
                 new SquareVariation("V1", "Kolo", "Almi 1/2 KG", "K-05", "036000291452", false),
                 new SquareVariation("V3", "Old tea", "Regular", null, null, true));
         server.verify();
+    }
+
+    @Test
+    void readsTheUnitAVariationIsSoldByEvenWhenItComesOnALaterPage() {
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT"))
+                .andRespond(json("""
+                        {"objects": [
+                          {"type": "ITEM", "id": "I1", "item_data": {"name": "Beef", "variations": [
+                            {"id": "V1", "item_variation_data": {"name": "Regular", "measurement_unit_id": "MU-lb"}}
+                          ]}},
+                          {"type": "ITEM", "id": "I2", "item_data": {"name": "Herbs", "variations": [
+                            {"id": "V2", "item_variation_data": {"name": "Regular", "measurement_unit_id": "MU-bunch"}},
+                            {"id": "V3", "item_variation_data": {"name": "Each", "measurement_unit_id": "MU-each"}},
+                            {"id": "V4", "item_variation_data": {"name": "Missing", "measurement_unit_id": "MU-gone"}}
+                          ]}}
+                        ], "cursor": "page2"}"""));
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT&cursor=page2"))
+                .andRespond(json("""
+                        {"objects": [
+                          {"type": "MEASUREMENT_UNIT", "id": "MU-lb", "measurement_unit_data": {
+                            "measurement_unit": {"weight_unit": "IMPERIAL_POUND", "type": "TYPE_WEIGHT"}, "precision": 2}},
+                          {"type": "MEASUREMENT_UNIT", "id": "MU-bunch", "measurement_unit_data": {
+                            "measurement_unit": {"custom_unit": {"name": "Bunch", "abbreviation": "bn"}, "type": "TYPE_CUSTOM"}}},
+                          {"type": "MEASUREMENT_UNIT", "id": "MU-each", "measurement_unit_data": {
+                            "measurement_unit": {"generic_unit": "UNIT", "type": "TYPE_GENERIC"}}}
+                        ]}"""));
+
+        assertThat(client.variations())
+                .extracting(SquareVariation::id, SquareVariation::measure)
+                .containsExactly(
+                        org.assertj.core.api.Assertions.tuple("V1", new SquareApi.Measure("lb", 2)),
+                        org.assertj.core.api.Assertions.tuple("V2", new SquareApi.Measure("bn", 0)),
+                        org.assertj.core.api.Assertions.tuple("V3", null),
+                        org.assertj.core.api.Assertions.tuple("V4", null));
+        server.verify();
+    }
+
+    @Test
+    void namesSquaresUnitsShortly() {
+        assertThat(SquareClient.measure(node("""
+                {"measurement_unit": {"weight_unit": "METRIC_KILOGRAM"}, "precision": 3}""")))
+                .isEqualTo(new SquareApi.Measure("kg", 3));
+        assertThat(SquareClient.measure(node("""
+                {"measurement_unit": {"length_unit": "METRIC_CENTIMETER"}, "precision": 9}""")))
+                .isEqualTo(new SquareApi.Measure("centimeter", 5));
+        assertThat(SquareClient.measure(node("""
+                {"measurement_unit": {"custom_unit": {"name": "Very long custom unit name"}}}""")))
+                .isEqualTo(new SquareApi.Measure("Very long custom", 0));
+        assertThat(SquareClient.measure(node("{}"))).isNull();
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode node(String json) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException(e);
+        }
     }
 
     @Test
@@ -159,7 +216,7 @@ class SquareClientTest {
 
     @Test
     void readsTheExpirationDateFromTheItemOrItsVariation() {
-        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM"))
+        server.expect(requestTo(SANDBOX + "/v2/catalog/list?types=ITEM,MEASUREMENT_UNIT"))
                 .andRespond(json("""
                         {"objects": [
                           {"type": "ITEM", "id": "I1",
@@ -245,7 +302,22 @@ class SquareClientTest {
                 .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("3"))
                 .andRespond(json("{\"counts\": []}"));
 
-        client.recordWaste("V1", "L1", 3, "shelflife-expired-b1", Instant.parse("2026-12-05T12:05:00Z"));
+        client.recordWaste("V1", "L1", new BigDecimal("3"), "shelflife-expired-b1", Instant.parse("2026-12-05T12:05:00Z"));
+        server.verify();
+    }
+
+    @Test
+    void movesExpiredWeightFromInStockToWasteAsADecimal() {
+        server.expect(requestTo(SANDBOX + "/v2/inventory/changes/batch-create"))
+                .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("1.25"))
+                .andRespond(json("{\"counts\": []}"));
+        server.expect(requestTo(SANDBOX + "/v2/inventory/changes/batch-create"))
+                .andExpect(jsonPath("$.changes[0].adjustment.quantity").value("10"))
+                .andRespond(json("{\"counts\": []}"));
+
+        Instant at = Instant.parse("2026-12-05T12:05:00Z");
+        client.recordWaste("V1", "L1", new BigDecimal("1.25"), "shelflife-expired-b2", at);
+        client.recordWaste("V1", "L1", new BigDecimal("10.00"), "shelflife-expired-b3", at);
         server.verify();
     }
 

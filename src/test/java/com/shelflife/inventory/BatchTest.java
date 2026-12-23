@@ -23,6 +23,34 @@ class BatchTest {
     }
 
     @Test
+    void aBatchKeptInWeightCostsItsWasteByThePound() {
+        // 3.50 lb of beef at $5.99 a pound, kept in hundredths of a pound.
+        Batch b = new Batch(merchantId, UUID.randomUUID(), UUID.randomUUID(), DEC_1, 350, 599, 2);
+        giveId(b);
+        assertThat(b.getQuantityScale()).isEqualTo(2);
+        assertThat(b.amount(b.getQuantityRemaining())).isEqualByComparingTo("3.5");
+        assertThat(b.costOf(350)).isEqualTo(2097); // 2096.5 cents, rounded half up
+
+        b.recordSale(125);
+        WasteEntry entry = b.recordWaste(75, NOW);
+        assertThat(entry.getQuantity()).isEqualTo(75);
+        assertThat(entry.getQuantityScale()).isEqualTo(2);
+        assertThat(entry.getLossCents()).isEqualTo(449); // 0.75 x 599 = 449.25
+        assertThat(b.amount(b.getQuantityRemaining())).isEqualByComparingTo("1.5");
+
+        assertThatThrownBy(() -> b.recordSale(200)).hasMessage("Only 1.50 left in this batch, can't remove 2.00");
+        b.recordWaste(150, NOW);
+        assertThat(b.getStatus()).isEqualTo(BatchStatus.WASTED);
+    }
+
+    @Test
+    void pieceBatchesHaveScaleZeroAndAScaleBeyondSquaresIsRefused() {
+        assertThat(batch(3, 100).getQuantityScale()).isZero();
+        assertThatThrownBy(() -> new Batch(merchantId, UUID.randomUUID(), UUID.randomUUID(), DEC_1, 1, null, 6))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void newBatchIsActiveWithEverythingOnTheShelf() {
         Batch b = batch(12, 250);
         assertThat(b.getStatus()).isEqualTo(BatchStatus.ACTIVE);

@@ -9,7 +9,10 @@ import java.time.Clock;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Takes expired units out of Square's stock as waste, never more than Square has in stock. */
+/**
+ * Takes expired stock out of Square's stock as waste, never more than Square has in stock: whole
+ * pieces, or a weight for an item sold by weight, to the decimals Square allows for it.
+ */
 @Component
 class SquareStockRemover implements StockRemover {
 
@@ -24,18 +27,20 @@ class SquareStockRemover implements StockRemover {
     }
 
     @Override
-    public int removeAsWaste(Item item, Location location, int quantity, String idempotencyKey) {
+    public BigDecimal removeAsWaste(Item item, Location location, BigDecimal amount, String idempotencyKey) {
         String variationId = item.getSquareVariationId();
         String squareLocationId = location.getSquareLocationId();
-        if (!properties.isConfigured() || variationId == null || squareLocationId == null || quantity <= 0) {
-            return 0;
+        if (!properties.isConfigured() || variationId == null || squareLocationId == null
+                || amount.signum() <= 0) {
+            return BigDecimal.ZERO;
         }
         BigDecimal inStock = square.inStock(List.of(variationId), squareLocationId).get(variationId);
-        int available = inStock == null || inStock.signum() <= 0 ? 0
-                : inStock.setScale(0, RoundingMode.DOWN).intValueExact();
-        int removing = Math.min(quantity, available);
-        if (removing <= 0) {
-            return 0;
+        if (inStock == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal removing = amount.min(inStock.setScale(item.quantityScale(), RoundingMode.DOWN));
+        if (removing.signum() <= 0) {
+            return BigDecimal.ZERO;
         }
         square.recordWaste(variationId, squareLocationId, removing, idempotencyKey, clock.instant());
         return removing;

@@ -68,6 +68,58 @@ class SquareExpirySyncTest {
     }
 
     @Test
+    void stockSoldByWeightBecomesABatchInWeight() {
+        square.variations.add(beef("12/10/2026"));
+        square.stock("L-1", "V-beef", "12.759");
+
+        UUID merchantId = sync.sync().merchantId();
+
+        // 12.75 lb in steps of 0.01 lb; the stray thousandth is rounded down. Cost stays per lb.
+        assertThat(beefBatches(merchantId))
+                .extracting(Batch::getExpiresOn, Batch::getQuantityRemaining, Batch::getQuantityScale,
+                        Batch::getUnitCostCents)
+                .containsExactly(tuple(LocalDate.of(2026, 12, 10), 1275, 2, 499));
+        assertThat(events.findAllByMerchantIdAndBatchIdOrderBySeqAsc(merchantId,
+                beefBatches(merchantId).get(0).getId()))
+                .extracting(BatchEvent::getAction, BatchEvent::getQuantity, BatchEvent::getSource)
+                .containsExactly(tuple(BatchAction.LOGGED, 1275, BatchEventSource.SQUARE));
+    }
+
+    @Test
+    void aNewDateOnAWeighedItemOnlyDatesTheWeightNotInABatchYet() {
+        square.variations.add(beef("12/10/2026"));
+        square.stock("L-1", "V-beef", "4.5");
+        UUID merchantId = sync.sync().merchantId();
+
+        square.variations.set(0, beef("12/20/2026"));
+        square.stock("L-1", "V-beef", "14.75");
+        sync.sync();
+
+        assertThat(beefBatches(merchantId))
+                .extracting(Batch::getExpiresOn, Batch::getQuantityRemaining)
+                .containsExactly(
+                        tuple(LocalDate.of(2026, 12, 10), 450),
+                        tuple(LocalDate.of(2026, 12, 20), 1025));
+    }
+
+    @Test
+    void anOldBatchOfPiecesIsNotSubtractedFromWeight() {
+        square.variations.add(beef(null));
+        UUID merchantId = sync.sync().merchantId();
+        Item beef = items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow();
+        Location location = locations.findAllByMerchantIdOrderByNameAsc(merchantId).get(0);
+        batches.save(new Batch(merchantId, beef.getId(), location.getId(), LocalDate.of(2026, 12, 5), 200, null));
+
+        square.variations.set(0, beef("12/20/2026"));
+        square.stock("L-1", "V-beef", "1.5");
+        sync.sync();
+
+        assertThat(beefBatches(merchantId))
+                .extracting(Batch::getQuantityRemaining, Batch::getQuantityScale)
+                .containsExactly(tuple(200, 0), tuple(150, 2));
+    }
+
+    @Test
     void aBatchFromASquareDateIsLoggedInItsHistoryAsComingFromSquare() {
         square.variations.add(milk("12/10/2026"));
         square.stock("L-1", "V-milk", 7);
@@ -154,6 +206,16 @@ class SquareExpirySyncTest {
 
     private static SquareVariation milk(String expiresOn) {
         return new SquareVariation("V-milk", "Whole Milk", "Regular", null, null, false, expiresOn);
+    }
+
+    private static SquareVariation beef(String expiresOn) {
+        return new SquareVariation("V-beef", "Beef", "Regular", null, null, false, expiresOn, 499,
+                new SquareApi.Measure("lb", 2));
+    }
+
+    private List<Batch> beefBatches(UUID merchantId) {
+        Item beef = items.findByMerchantIdAndSquareVariationId(merchantId, "V-beef").orElseThrow();
+        return batches.findAllByMerchantIdAndItemIdOrderByExpiresOnAsc(merchantId, beef.getId());
     }
 
     private Item milkItem(UUID merchantId) {

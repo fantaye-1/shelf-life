@@ -44,7 +44,9 @@ export function monthBars(months: readonly WasteMonth[]): MonthBar[] {
 
 /** True when nothing at all was thrown away in the window, priced or not. */
 export function noWaste(report: WasteReport): boolean {
-  return report.unitsWasted === 0 && report.entriesWithUnknownLoss === 0;
+  // Items sold by weight never count as units, so the items and dollars are checked too.
+  return report.unitsWasted === 0 && report.entriesWithUnknownLoss === 0
+    && report.knownLossCents === 0 && report.topItems.length === 0;
 }
 
 /** "3 entries without a cost" style note, or null when every entry had a cost. */

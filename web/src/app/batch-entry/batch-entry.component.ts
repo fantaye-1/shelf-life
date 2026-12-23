@@ -4,12 +4,14 @@ import { forkJoin } from 'rxjs';
 import { Item, StoreLocation } from '../core/api.models';
 import { barcodeDigits, isValidGtin, searchItems, storeToday, validateBatchEntry } from '../core/batch-entry';
 import { CentsPipe } from '../core/format';
+import { quantityOfItem } from '../core/quantity';
 import { MerchantStore } from '../core/merchant.store';
 import { ShelfApi, errorMessage } from '../core/shelf-api.service';
 
 interface LoggedBatch {
-  itemName: string;
-  quantity: number;
+  /** The amount and the item, like "12 × Injera pack" or "3.5 lb of Ground beef". */
+  what: string;
+  measureUnit: string | null;
   expiresOn: string;
   unitCostCents: number | null;
 }
@@ -58,6 +60,10 @@ export class BatchEntryComponent implements OnInit {
     }
     return this.query().trim() === '' ? [] : searchItems(this.items(), this.query());
   });
+
+  /** The picked item's unit, like "lb", when it is sold by weight; null for pieces. */
+  readonly unit = computed(() => this.selectedItem()?.measureUnit ?? null);
+  readonly takesDecimals = computed(() => (this.selectedItem()?.measurePrecision ?? 0) > 0);
 
   readonly location = computed(() => this.locations().find((l) => l.id === this.locationId()) ?? null);
 
@@ -159,6 +165,8 @@ export class BatchEntryComponent implements OnInit {
       expiresOn: this.expiresOn(),
       quantity: this.quantity(),
       unitCost: this.unitCost(),
+      measureUnit: item?.measureUnit,
+      measurePrecision: item?.measurePrecision,
     });
     if (!result.ok) {
       this.errors.set(result.errors);
@@ -170,8 +178,8 @@ export class BatchEntryComponent implements OnInit {
       next: (batch) => {
         this.saving.set(false);
         this.lastLogged.set({
-          itemName: item!.name,
-          quantity: batch.quantityReceived,
+          what: quantityOfItem(batch.quantityReceived, item!.measureUnit, item!.name),
+          measureUnit: item!.measureUnit,
           expiresOn: batch.expiresOn,
           unitCostCents: batch.unitCostCents,
         });

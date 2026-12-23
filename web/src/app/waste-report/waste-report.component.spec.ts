@@ -29,8 +29,8 @@ function report(overrides: Partial<WasteReport> = {}): WasteReport {
     knownLossCents: 3288,
     entriesWithUnknownLoss: 1,
     topItems: [
-      { itemId: 'i1', itemName: 'Whole milk 1 gal', sku: null, unitsWasted: 8, knownLossCents: 3288, entriesWithUnknownLoss: 0 },
-      { itemId: 'i2', itemName: 'Injera pack', sku: 'INJ-1', unitsWasted: 2, knownLossCents: 0, entriesWithUnknownLoss: 1 },
+      { itemId: 'i1', itemName: 'Whole milk 1 gal', sku: null, unitsWasted: 8, quantityWasted: 8, measureUnit: null, knownLossCents: 3288, entriesWithUnknownLoss: 0 },
+      { itemId: 'i2', itemName: 'Injera pack', sku: 'INJ-1', unitsWasted: 2, quantityWasted: 2, measureUnit: null, knownLossCents: 0, entriesWithUnknownLoss: 1 },
     ],
     ...overrides,
   };
@@ -123,11 +123,29 @@ describe('WasteReportComponent', () => {
     expect(el(fixture).querySelector('.months')).toBeNull();
   });
 
+  it('shows weighed waste in its unit instead of as zero units', () => {
+    const fixture = start();
+    backend.expectOne('/api/locations').flush([DAYTON]);
+    expectReport(DAYTON.id, '6').flush(report({
+      months: [{ month: '2026-11', unitsWasted: 0, knownLossCents: 449, entriesWithUnknownLoss: 0 }],
+      unitsWasted: 0, knownLossCents: 449, entriesWithUnknownLoss: 0,
+      topItems: [{
+        itemId: 'i3', itemName: 'Ground beef', sku: null, unitsWasted: 0, quantityWasted: 0.75, measureUnit: 'lb',
+        knownLossCents: 449, entriesWithUnknownLoss: 0,
+      }],
+    }));
+    fixture.detectChanges();
+    expect(text(fixture)).not.toContain('Nothing was thrown away');
+    expect(text(fixture)).toContain('not counting items sold by weight');
+    expect(el(fixture).querySelector('.items .meta')?.textContent?.trim()).toBe('0.75 lb');
+    expect(el(fixture).querySelector('.months .meta')?.textContent).not.toContain('units');
+  });
+
   it('names an item that has been removed', () => {
     const fixture = start();
     backend.expectOne('/api/locations').flush([DAYTON]);
     expectReport(DAYTON.id, '6').flush(report({
-      topItems: [{ itemId: 'gone', itemName: null, sku: null, unitsWasted: 1, knownLossCents: 100, entriesWithUnknownLoss: 0 }],
+      topItems: [{ itemId: 'gone', itemName: null, sku: null, unitsWasted: 1, quantityWasted: 1, measureUnit: null, knownLossCents: 100, entriesWithUnknownLoss: 0 }],
     }));
     fixture.detectChanges();
     expect(text(fixture)).toContain('Removed item');

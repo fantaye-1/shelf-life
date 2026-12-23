@@ -31,10 +31,10 @@ public interface SquareApi {
     Map<String, BigDecimal> inStock(Collection<String> variationIds, String squareLocationId);
 
     /**
-     * Moves units of a variation at one Square location from in stock to waste. Square makes the
-     * change once per idempotency key, so repeating a call is safe.
+     * Moves units (or weight, like 1.25 lb) of a variation at one Square location from in stock to
+     * waste. Square makes the change once per idempotency key, so repeating a call is safe.
      */
-    void recordWaste(String variationId, String squareLocationId, int quantity, String idempotencyKey,
+    void recordWaste(String variationId, String squareLocationId, BigDecimal quantity, String idempotencyKey,
             Instant occurredAt);
 
     /**
@@ -54,9 +54,17 @@ public interface SquareApi {
      * (hidden from the POS but not deleted). {@code expiresOn} is the text in the item's
      * "Expiration date" field, as typed; null when empty. {@code unitCostCents} is the variation's
      * default unit cost in Square (from its vendor), in cents; null when Square has none.
+     * {@code measure} is the unit it is sold by when sold by weight or another measure; null when
+     * sold by the piece.
      */
     record SquareVariation(String id, String itemName, String variationName, String sku, String upc,
-            boolean itemArchived, String expiresOn, Integer unitCostCents) {
+            boolean itemArchived, String expiresOn, Integer unitCostCents, Measure measure) {
+
+        /** A variation sold by the piece. */
+        SquareVariation(String id, String itemName, String variationName, String sku, String upc,
+                boolean itemArchived, String expiresOn, Integer unitCostCents) {
+            this(id, itemName, variationName, sku, upc, itemArchived, expiresOn, unitCostCents, null);
+        }
 
         /** A variation whose item has no expiration date and no unit cost in Square. */
         SquareVariation(String id, String itemName, String variationName, String sku, String upc,
@@ -69,6 +77,13 @@ public interface SquareApi {
                 boolean itemArchived, String expiresOn) {
             this(id, itemName, variationName, sku, upc, itemArchived, expiresOn, null);
         }
+    }
+
+    /**
+     * A unit Square sells by, such as "lb" or "kg", and how many decimal places a sale may have
+     * (Square's precision, 0 to 5).
+     */
+    record Measure(String unit, int precision) {
     }
 
     /**

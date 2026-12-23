@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { StoreLocation, WasteReport } from '../core/api.models';
 import { CentsPipe } from '../core/format';
 import { MerchantStore } from '../core/merchant.store';
+import { quantityWithNoun } from '../core/quantity';
 import { ShelfApi, errorMessage } from '../core/shelf-api.service';
 import { MonthBar, REPORT_MONTH_OPTIONS, monthBars, monthLabel, noWaste, shownLoss, unknownCostNote } from '../core/waste-report';
 
@@ -20,6 +21,7 @@ export class WasteReportComponent implements OnInit {
   protected readonly monthLabel = monthLabel;
   protected readonly unknownCostNote = unknownCostNote;
   protected readonly shownLoss = shownLoss;
+  protected readonly quantityWithNoun = quantityWithNoun;
 
   readonly locations = signal<StoreLocation[]>([]);
   readonly locationsLoaded = signal(false);
@@ -34,6 +36,9 @@ export class WasteReportComponent implements OnInit {
     const report = this.report();
     return report != null && noWaste(report);
   });
+
+  /** Weights are never added to pieces, so the unit total says when it leaves some waste out. */
+  readonly hasWeighedItems = computed(() => this.report()?.topItems.some((t) => t.measureUnit !== null) ?? false);
 
   /** Only the newest request may update the screen, so a slow old answer can't overwrite it. */
   private requestSeq = 0;

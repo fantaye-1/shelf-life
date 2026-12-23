@@ -78,7 +78,7 @@
               </div>
               <div class="meta">
                 <span>{{ b.daysUntilExpiry | expiryLabel }} ({{ b.expiresOn }})</span>
-                <span>{{ b.quantityRemaining }} left</span>
+                <span>{{ formatQuantity(b.quantityRemaining, b.measureUnit) }} left</span>
                 <span>{{ b.valueAtRiskCents | cents }}</span>
               </div>
               <button type="button" class="secondary toggle" (click)="toggleActions(b)"
@@ -89,8 +89,8 @@
               @if (openBatchId() === b.batchId) {
                 <div class="actions" [id]="'actions-' + b.batchId">
                   <label>
-                    How many
-                    <input #qty type="text" inputmode="numeric" autocomplete="off" name="quantity"
+                    {{ b.measureUnit ? 'How much (' + b.measureUnit + ')' : 'How many' }}
+                    <input #qty type="text" [attr.inputmode]="b.quantityScale > 0 ? 'decimal' : 'numeric'" autocomplete="off" name="quantity"
                            [value]="actionQuantity()" (input)="actionQuantity.set(qty.value)">
                   </label>
                   <div class="buttons">
@@ -122,7 +122,7 @@
                           @for (e of events; track $index) {
                             <li>
                               <time [attr.datetime]="e.recordedAt">{{ eventTime(e) }}</time>
-                              <span>{{ describeEvent(e) }}</span>
+                              <span>{{ describeEvent(e, b.measureUnit) }}</span>
                             </li>
                           }
                         </ol>
