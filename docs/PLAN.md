@@ -198,6 +198,7 @@ Rules:
   - [ ] Slice 2: enforce it: a closed store's API calls answer 402 with a plain message, and the sales sync skips stores without it (the web app shows the trial and a closed store's message).
   - [ ] Slice 3: the billing provider (after Abrham picks Stripe or Square subscriptions): checkout and its webhooks move stores between statuses.
 - [ ] **M10: Launch.** Production deploy, monitoring, backups, Square App Marketplace listing, onboarding guide.
+  - [x] Slice 1: **database backups**. `scripts/backup-db.sh` writes a `pg_dump` of the compose database to `backups/` (readable by its owner only, never in git or a Docker image), reads it back to the end and checks it is a ShelfLife database before keeping it, and keeps the newest 14 (`KEEP_BACKUPS`). `scripts/restore-db.sh <file>` asks first, stops the API, loads the backup into a new database in one transaction, and only then swaps it in, keeping the old data as `shelflife_before_restore_<time>`; a damaged backup changes nothing. `docs/small-server.md` has the nightly cron line and copying backups off the server. The CI stack check backs up, deletes a row, refuses a damaged backup, restores, and sees the row and the API back.
 - [ ] **Pilot.** Two weeks of real use at Zmarket23, fixing what the shelf teaches us.
 
 ## 10. Needs Abrham

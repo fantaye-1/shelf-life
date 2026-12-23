@@ -24,3 +24,6 @@ application-local.yml
 # Logs
 *.log
 logs/
+
+# Database backups (customer data; scripts/backup-db.sh)
+backups/
