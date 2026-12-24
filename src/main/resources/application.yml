@@ -30,6 +30,19 @@ spring:
 server:
   port: ${PORT:8080}
 
+logging:
+  structured:
+    format:
+      # Blank (the default) prints readable text lines. "logstash" prints one JSON object per line, which
+      # Datadog and most log tools read without setup; "ecs" (Elastic) and "gelf" (Graylog) also work.
+      console: ${LOG_FORMAT:}
+    json:
+      add:
+        # Added to every JSON line so a log tool can tell apps and environments apart (Datadog reads
+        # "service" and "env" as its standard tags). Not used for text lines.
+        service: ${spring.application.name}
+        env: ${APP_ENV:local}
+
 management:
   endpoints:
     web:
