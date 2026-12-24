@@ -19,6 +19,8 @@ Open **http://localhost:8080** (set `WEB_PORT` in `.env` to use another port) an
 
 Back up the database with `scripts/backup-db.sh` and put a backup back with `scripts/restore-db.sh <file>`; see [docs/small-server.md](docs/small-server.md#backups) for a nightly schedule.
 
+The API logs readable text lines. Set `LOG_FORMAT=logstash` to get one JSON object per line instead (Datadog and most log tools read it without setup), tagged with `service` and `env` (`APP_ENV`, default `local`). Running the API on its own, set them in its environment; docker compose doesn't pass them through yet.
+
 The app is only reachable from this computer. To use it from a phone, reach it over a private network such as [Tailscale](https://tailscale.com) (`tailscale serve --bg 8080` on the server), not a public port: the single shared login is basic sign-in until full accounts arrive in M8. Requests are rate-limited per address (about 20 a second, 10 a second for `/api`, with room for bursts); a client past that gets `429 Too Many Requests` for a few seconds.
 
 ## Connect your Square store
