@@ -16,9 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Receives Square's webhooks. An event is only a nudge: nothing in it is copied into ShelfLife, it just
- * makes the catalog sync run now instead of at its next turn. The sync reads the current state from
- * Square, so an event that arrives twice or out of order can't do harm, and a missed one is caught
- * by the regular sync.
+ * makes a sync run now instead of at its next turn: a catalog change runs the catalog sync, and a
+ * completed order (a sale or a return) runs the sales sync. The syncs read the current state from
+ * Square, and the sales sync records every order it applies, so an event that arrives twice or out of
+ * order can't do harm, and a missed one is caught by the regular syncs.
  *
  * <p>Answers right away and syncs in the background, because Square resends events that aren't answered
  * within seconds.
@@ -70,10 +71,23 @@ class SquareWebhookController {
         }
         // Types we don't use, and stores we don't know, still get a 200 so Square doesn't resend them.
         String merchantId = event.path("merchant_id").asText("");
-        if (event.path("type").asText("").equals("catalog.version.updated")
-                && merchants.findBySquareMerchantId(merchantId).isPresent()) {
-            events.publishEvent(new SquareCatalogChanged(merchantId));
+        Object nudge = switch (event.path("type").asText("")) {
+            case "catalog.version.updated" -> new SquareCatalogChanged(merchantId);
+            case "order.created" -> completed(event, "order_created") ? new SquareOrdersChanged(merchantId) : null;
+            case "order.updated" -> completed(event, "order_updated") ? new SquareOrdersChanged(merchantId) : null;
+            default -> null;
+        };
+        if (nudge != null && merchants.findBySquareMerchantId(merchantId).isPresent()) {
+            events.publishEvent(nudge);
         }
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Only completed orders change batches, so open and cancelled ones (a ticket being rung up, an online
+     * order being picked) don't start a sync. Square puts the order's state in {@code data.object.<field>}.
+     */
+    private static boolean completed(JsonNode event, String field) {
+        return event.path("data").path("object").path(field).path("state").asText("").equals("COMPLETED");
     }
 }

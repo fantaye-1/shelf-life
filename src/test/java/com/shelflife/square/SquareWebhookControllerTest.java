@@ -61,6 +61,34 @@ class SquareWebhookControllerTest {
         assertThat(published).containsExactly(new SquareCatalogChanged("SQ-ZMARKET"));
     }
 
+    private static String orderEvent(String type, String field, String state, String merchantId) {
+        return """
+                {"merchant_id": "%s", "type": "%s", "event_id": "e2",
+                 "data": {"type": "order", "id": "O1",
+                          "object": {"%s": {"order_id": "O1", "state": "%s", "version": 2}}}}"""
+                .formatted(merchantId, type, field, state);
+    }
+
+    @Test
+    void aCompletedOrderAsksForASalesSync() throws Exception {
+        sendSigned(orderEvent("order.created", "order_created", "COMPLETED", "SQ-ZMARKET")).andExpect(status().isOk());
+        sendSigned(orderEvent("order.updated", "order_updated", "COMPLETED", "SQ-ZMARKET")).andExpect(status().isOk());
+        assertThat(published).containsExactly(
+                new SquareOrdersChanged("SQ-ZMARKET"), new SquareOrdersChanged("SQ-ZMARKET"));
+    }
+
+    @Test
+    void openCancelledAndUnknownStoreOrdersAreAcceptedButIgnored() throws Exception {
+        sendSigned(orderEvent("order.created", "order_created", "OPEN", "SQ-ZMARKET")).andExpect(status().isOk());
+        sendSigned(orderEvent("order.updated", "order_updated", "CANCELED", "SQ-ZMARKET")).andExpect(status().isOk());
+        sendSigned(orderEvent("order.updated", "order_updated", "COMPLETED", "SQ-SOMEONE-ELSE"))
+                .andExpect(status().isOk());
+        // The state under the other event's field doesn't count.
+        sendSigned(orderEvent("order.updated", "order_created", "COMPLETED", "SQ-ZMARKET")).andExpect(status().isOk());
+        sendSigned(event("order.updated", "SQ-ZMARKET")).andExpect(status().isOk());
+        assertThat(published).isEmpty();
+    }
+
     @Test
     void aWrongOrMissingSignatureIsRefused() throws Exception {
         byte[] body = event("catalog.version.updated", "SQ-ZMARKET").getBytes(StandardCharsets.UTF_8);
@@ -72,6 +100,7 @@ class SquareWebhookControllerTest {
     @Test
     void otherEventsAndUnknownStoresAreAcceptedButIgnored() throws Exception {
         sendSigned(event("inventory.count.updated", "SQ-ZMARKET")).andExpect(status().isOk());
+        sendSigned(event("order.fulfillment.updated", "SQ-ZMARKET")).andExpect(status().isOk());
         sendSigned(event("catalog.version.updated", "SQ-SOMEONE-ELSE")).andExpect(status().isOk());
         sendSigned("{}").andExpect(status().isOk());
         assertThat(published).isEmpty();
