@@ -16,7 +16,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 /**
  * Syncs the catalog from Square once the app has started and then every 15 minutes (which also
  * reads the items' "Expiration date" field), and takes new Square sales off batches every 5 minutes.
- * A Square webhook about a catalog change makes the catalog sync run within seconds.
+ * A Square webhook about a catalog change makes the catalog sync run within seconds, and one about a
+ * completed order does the same for the sales sync.
  * At startup it also makes sure Square items have that field.
  * Does nothing until SQUARE_ACCESS_TOKEN is set. Turned off with
  * {@code shelflife.square.schedule-enabled=false}, which the test build does so tests drive the
@@ -32,6 +33,12 @@ public class SquareSyncScheduler {
     /** Square sends one event per saved change; waiting a little turns a burst of edits into one sync. */
     static final Duration WEBHOOK_DELAY = Duration.ofSeconds(5);
 
+    /**
+     * Longer for orders: Square's order search can take a few seconds to show a just-completed order. If it
+     * still isn't there, the regular 5-minute sales sync (which reads back 15 minutes) picks it up.
+     */
+    static final Duration ORDER_WEBHOOK_DELAY = Duration.ofSeconds(10);
+
     private final SquareCatalogSync sync;
     private final SquareSalesSync sales;
     private final SquareProperties properties;
@@ -39,6 +46,7 @@ public class SquareSyncScheduler {
     private final TaskScheduler scheduler;
     private final Clock clock;
     private final AtomicBoolean webhookSyncQueued = new AtomicBoolean();
+    private final AtomicBoolean webhookSalesSyncQueued = new AtomicBoolean();
 
     public SquareSyncScheduler(SquareCatalogSync sync, SquareSalesSync sales, SquareProperties properties,
             SquareApi square, TaskScheduler scheduler, Clock clock) {
@@ -86,12 +94,25 @@ public class SquareSyncScheduler {
      */
     @EventListener
     void onCatalogChanged(SquareCatalogChanged event) {
-        if (webhookSyncQueued.compareAndSet(false, true)) {
+        queueOnce(webhookSyncQueued, WEBHOOK_DELAY, this::run);
+    }
+
+    /**
+     * Takes sales off batches soon after Square reports a completed order. Same thread as the timed sales
+     * sync, so they never overlap, and a burst of orders gives one sync.
+     */
+    @EventListener
+    void onOrdersChanged(SquareOrdersChanged event) {
+        queueOnce(webhookSalesSyncQueued, ORDER_WEBHOOK_DELAY, this::runSales);
+    }
+
+    private void queueOnce(AtomicBoolean queued, Duration delay, Runnable sync) {
+        if (queued.compareAndSet(false, true)) {
             scheduler.schedule(() -> {
                 // Cleared before reading, so a change made during this sync queues another one.
-                webhookSyncQueued.set(false);
-                run();
-            }, clock.instant().plus(WEBHOOK_DELAY));
+                queued.set(false);
+                sync.run();
+            }, clock.instant().plus(delay));
         }
     }
 

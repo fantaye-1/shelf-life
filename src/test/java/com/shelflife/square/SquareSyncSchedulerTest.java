@@ -24,12 +24,15 @@ class SquareSyncSchedulerTest {
     private static final Instant NOW = Instant.parse("2026-12-20T15:00:00Z");
     private static final SquareCatalogChanged CHANGED = new SquareCatalogChanged("SQ-ZMARKET");
 
+    private static final SquareOrdersChanged ORDERED = new SquareOrdersChanged("SQ-ZMARKET");
+
     private final SquareCatalogSync sync = mock(SquareCatalogSync.class);
+    private final SquareSalesSync sales = mock(SquareSalesSync.class);
     private final TaskScheduler tasks = mock(TaskScheduler.class);
     private final List<Runnable> queued = new ArrayList<>();
     private final List<Instant> startTimes = new ArrayList<>();
 
-    private final SquareSyncScheduler scheduler = new SquareSyncScheduler(sync, mock(SquareSalesSync.class),
+    private final SquareSyncScheduler scheduler = new SquareSyncScheduler(sync, sales,
             new SquareProperties("token", "sandbox", null), mock(SquareApi.class), tasks,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -76,5 +79,43 @@ class SquareSyncSchedulerTest {
         scheduler.onCatalogChanged(CHANGED);
 
         assertThat(queued).hasSize(2);
+    }
+
+    @Test
+    void aBurstOfOrdersQueuesOneSalesSyncAndNoCatalogSync() {
+        scheduler.onOrdersChanged(ORDERED);
+        scheduler.onOrdersChanged(ORDERED);
+
+        assertThat(startTimes).containsExactly(NOW.plus(SquareSyncScheduler.ORDER_WEBHOOK_DELAY));
+        verifyNoInteractions(sales);
+        queued.get(0).run();
+        verify(sales, times(1)).sync();
+        verifyNoInteractions(sync);
+    }
+
+    @Test
+    void ordersAndCatalogChangesAreQueuedSeparately() {
+        scheduler.onCatalogChanged(CHANGED);
+        scheduler.onOrdersChanged(ORDERED);
+
+        assertThat(queued).hasSize(2);
+        queued.forEach(Runnable::run);
+        verify(sync, times(1)).sync();
+        verify(sales, times(1)).sync();
+    }
+
+    @Test
+    void anOrderDuringTheSalesSyncQueuesAnotherAndAFailureBlocksNothing() {
+        doAnswer(call -> {
+            scheduler.onOrdersChanged(ORDERED);
+            throw new IllegalStateException("Square is down");
+        }).when(sales).sync();
+
+        scheduler.onOrdersChanged(ORDERED);
+        queued.get(0).run();
+        assertThat(queued).hasSize(2);
+        queued.get(1).run();
+
+        assertThat(queued).hasSize(3);
     }
 }
