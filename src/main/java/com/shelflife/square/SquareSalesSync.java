@@ -48,6 +48,10 @@ import org.springframework.transaction.annotation.Transactional;
  * since takes nothing back. Returns of sales ShelfLife never applied (made before counting started,
  * or of items without batches) change nothing.
  *
+ * <p>Only stores whose plan includes it ({@code Entitlements.squareSalesSync}: Store Plus, a running
+ * trial, complimentary) are synced. For any other store each run restarts counting at now, so sales
+ * made while it was off never count later, even though the next run looks back a few minutes.
+ *
  * <p>Every sale and return applied to a batch is written to the batch's history (source
  * {@code SQUARE}, time = when the Square order closed) in the same transaction.
  */
@@ -134,8 +138,15 @@ public class SquareSalesSync {
             return Result.NOTHING;
         }
         Instant now = clock.instant();
+        if (!merchant.entitlements(now, 1).squareSalesSync()) {
+            // Not on the plan (Store, or closed): staff keep batches up to date by hand. Counting restarts
+            // at every such run, so sales made meanwhile never land on batches if the store moves to Store Plus.
+            merchant.startCountingSalesFrom(now);
+            log.debug("Square sales sync skipped: {} plan has no sales sync", merchant.getPlan());
+            return Result.NOTHING;
+        }
         if (merchant.getSalesSyncedUntil() == null) {
-            merchant.advanceSalesSyncedUntil(now);
+            merchant.startCountingSalesFrom(now);
             log.info("Square sales sync starts counting sales from {}", now);
             return Result.NOTHING;
         }
@@ -154,10 +165,12 @@ public class SquareSalesSync {
         Instant from = merchant.getSalesSyncedUntil().minus(OVERLAP);
         List<SquareOrder> orders = square.completedOrders(bySquareId.keySet(), from);
 
+        Instant countedFrom = merchant.getSalesCountedFrom();
         Tally tally = new Tally();
         for (SquareOrder order : orders) {
             Location location = bySquareId.get(order.locationId());
-            if (location == null || !claim(merchantId, order, now)) {
+            boolean beforeCounting = countedFrom != null && order.closedAt().isBefore(countedFrom);
+            if (location == null || beforeCounting || !claim(merchantId, order, now)) {
                 continue;
             }
             tally.orders++;

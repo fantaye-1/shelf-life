@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.shelflife.TestcontainersConfiguration;
+import com.shelflife.billing.Plan;
+import com.shelflife.billing.SubscriptionStatus;
 import com.shelflife.catalog.ItemRepository;
 import com.shelflife.inventory.Batch;
 import com.shelflife.inventory.BatchAction;
@@ -18,6 +20,8 @@ import com.shelflife.square.SquareApi.SquareOrder;
 import com.shelflife.square.SquareApi.SquareReturnLine;
 import com.shelflife.square.SquareApi.SquareVariation;
 import com.shelflife.store.LocationRepository;
+import com.shelflife.store.Merchant;
+import com.shelflife.store.MerchantRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +54,9 @@ class SquareSalesSyncTest {
 
     @Autowired
     private LocationRepository locations;
+
+    @Autowired
+    private MerchantRepository merchants;
 
     @Autowired
     private ItemRepository items;
@@ -121,6 +128,59 @@ class SquareSalesSyncTest {
 
         assertThat(again.ordersApplied()).isZero();
         assertThat(remaining(batch)).isEqualTo(4);
+    }
+
+    @Test
+    void aStoreOnThePlanWithoutSalesSyncKeepsItsBatchesAsLogged() {
+        sales.sync();
+        subscription(Plan.STORE, SubscriptionStatus.ACTIVE);
+        UUID batch = batch(milk, store, 5, 6);
+        sell("O-store", "L-catalpa", Instant.now(), line("V-milk", "2"));
+
+        assertThat(sales.sync()).isEqualTo(SquareSalesSync.Result.NOTHING);
+
+        assertThat(remaining(batch)).isEqualTo(6);
+        assertThat(history(batch)).isEmpty();
+    }
+
+    @Test
+    void salesMadeWhileOffNeverCountAfterMovingToStorePlus() {
+        sales.sync();
+        subscription(Plan.STORE, SubscriptionStatus.ACTIVE);
+        UUID batch = batch(milk, store, 5, 6);
+        // Within the 15-minute look-back of the next run, so only the counting start keeps it out.
+        sell("O-before", "L-catalpa", Instant.now().minus(Duration.ofMinutes(1)), line("V-milk", "2"));
+        sales.sync();
+
+        subscription(Plan.STORE_PLUS, SubscriptionStatus.ACTIVE);
+        sell("O-after", "L-catalpa", Instant.now().plusSeconds(1), line("V-milk", "1"));
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.ordersApplied()).isEqualTo(1);
+        assertThat(remaining(batch)).isEqualTo(5);
+    }
+
+    @Test
+    void salesJustBeforeTheFirstRunDoNotCountEither() {
+        UUID batch = batch(milk, store, 5, 6);
+        sell("O-early", "L-catalpa", Instant.now().minus(Duration.ofMinutes(1)), line("V-milk", "2"));
+
+        sales.sync();
+        SquareSalesSync.Result result = sales.sync();
+
+        assertThat(result.ordersApplied()).isZero();
+        assertThat(remaining(batch)).isEqualTo(6);
+    }
+
+    @Test
+    void aClosedStoreIsNotSynced() {
+        sales.sync();
+        subscription(Plan.STORE_PLUS, SubscriptionStatus.CANCELED);
+        UUID batch = batch(milk, store, 5, 6);
+        sell("O-closed", "L-catalpa", Instant.now(), line("V-milk", "2"));
+
+        assertThat(sales.sync()).isEqualTo(SquareSalesSync.Result.NOTHING);
+        assertThat(remaining(batch)).isEqualTo(6);
     }
 
     @Test
@@ -414,6 +474,12 @@ class SquareSalesSyncTest {
     private SquareReturnLine returned(String saleOrderId, String lineUid, String variationId, String quantity) {
         return new SquareReturnLine(saleOrderId == null ? null : saleOrderId + "-" + merchantId, lineUid,
                 variationId, new BigDecimal(quantity));
+    }
+
+    private void subscription(Plan plan, SubscriptionStatus status) {
+        Merchant merchant = merchants.findById(merchantId).orElseThrow();
+        merchant.updateSubscription(plan, status);
+        merchants.save(merchant);
     }
 
     private List<BatchEvent> history(UUID batch) {
