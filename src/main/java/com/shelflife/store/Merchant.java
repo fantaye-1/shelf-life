@@ -38,7 +38,13 @@ public class Merchant extends BaseEntity {
     @Column(name = "sales_synced_until")
     private Instant salesSyncedUntil;
 
-    // Plan, trial and subscription status (M9). Nothing is enforced yet; the API reports them.
+    // Square sales closed before this never touch batches (M9). Set while the plan has no sales sync; null
+    // for stores that always had it.
+    @Column(name = "sales_counted_from")
+    private Instant salesCountedFrom;
+
+    // Plan, trial and subscription status (M9). A closed store's API calls answer 402, and Square sales
+    // only move batches for stores whose plan includes it.
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private Plan plan;
@@ -107,6 +113,22 @@ public class Merchant extends BaseEntity {
         }
     }
 
+    public Instant getSalesCountedFrom() {
+        return salesCountedFrom;
+    }
+
+    /**
+     * Starts counting Square sales from {@code now}: sales closed earlier never touch batches, even
+     * when a later run's look-back reads them again.
+     */
+    public void startCountingSalesFrom(Instant now) {
+        Objects.requireNonNull(now, "now");
+        if (salesCountedFrom == null || now.isAfter(salesCountedFrom)) {
+            salesCountedFrom = now;
+        }
+        advanceSalesSyncedUntil(now);
+    }
+
     public Plan getPlan() {
         return plan;
     }
@@ -117,6 +139,11 @@ public class Merchant extends BaseEntity {
 
     public Instant getTrialEndsAt() {
         return trialEndsAt;
+    }
+
+    /** What this store may use at {@code now}; {@code locations} only sets the monthly price. */
+    public Entitlements entitlements(Instant now, int locations) {
+        return Entitlements.of(plan, subscriptionStatus, trialEndsAt, now, locations);
     }
 
     public boolean isSquareConnected() {

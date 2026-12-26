@@ -5,7 +5,9 @@ import java.time.Instant;
 
 /**
  * What a store may use right now, worked out from its plan, status and trial end. Pure rules, no
- * database, so every case is unit tested. Nothing enforces these yet; the API only reports them.
+ * database, so every case is unit tested. A closed store's API calls answer 402 (see
+ * {@link com.shelflife.web.CurrentMerchantResolver}), and the Square sales sync skips stores without
+ * {@code squareSalesSync}.
  *
  * @param open            the store can use ShelfLife at all
  * @param squareSalesSync Square sales take units off batches on their own (Store Plus, trials and
