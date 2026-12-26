@@ -161,18 +161,6 @@ class SquareSalesSyncTest {
     }
 
     @Test
-    void salesJustBeforeTheFirstRunDoNotCountEither() {
-        UUID batch = batch(milk, store, 5, 6);
-        sell("O-early", "L-catalpa", Instant.now().minus(Duration.ofMinutes(1)), line("V-milk", "2"));
-
-        sales.sync();
-        SquareSalesSync.Result result = sales.sync();
-
-        assertThat(result.ordersApplied()).isZero();
-        assertThat(remaining(batch)).isEqualTo(6);
-    }
-
-    @Test
     void aClosedStoreIsNotSynced() {
         sales.sync();
         subscription(Plan.STORE_PLUS, SubscriptionStatus.CANCELED);

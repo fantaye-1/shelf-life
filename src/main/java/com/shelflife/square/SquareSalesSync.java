@@ -146,7 +146,7 @@ public class SquareSalesSync {
             return Result.NOTHING;
         }
         if (merchant.getSalesSyncedUntil() == null) {
-            merchant.startCountingSalesFrom(now);
+            merchant.advanceSalesSyncedUntil(now);
             log.info("Square sales sync starts counting sales from {}", now);
             return Result.NOTHING;
         }

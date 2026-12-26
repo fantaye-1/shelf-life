@@ -38,7 +38,8 @@ public class Merchant extends BaseEntity {
     @Column(name = "sales_synced_until")
     private Instant salesSyncedUntil;
 
-    // Square sales closed before this never touch batches (M9). Null for stores counting since before V12.
+    // Square sales closed before this never touch batches (M9). Set while the plan has no sales sync; null
+    // for stores that always had it.
     @Column(name = "sales_counted_from")
     private Instant salesCountedFrom;
 
