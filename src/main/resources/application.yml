@@ -88,3 +88,10 @@ shelflife:
       # answers 404. The address must match the one typed in Square exactly.
       signature-key: ${SQUARE_WEBHOOK_SIGNATURE_KEY:}
       notification-url: ${SQUARE_WEBHOOK_URL:}
+    token-keys:
+      # Encrypts the Square tokens of stores that connect through "Connect Square" (32 random bytes in
+      # Base64: openssl rand -base64 32). Read from the environment only; never commit it, and keep a copy
+      # somewhere safe: without it, stored tokens can't be opened and stores must connect again.
+      current: ${SQUARE_TOKEN_KEY:}
+      # Older keys, comma separated, while changing the key: tokens sealed with them still open.
+      previous: ${SQUARE_PREVIOUS_TOKEN_KEYS:}
