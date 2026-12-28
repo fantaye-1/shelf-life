@@ -33,6 +33,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <dependency>
+            <!-- /actuator/prometheus: metrics in the Prometheus/OpenMetrics text format, which the Datadog
+                 agent's OpenMetrics check (and Prometheus itself) can read. Version managed by Spring Boot. -->
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>

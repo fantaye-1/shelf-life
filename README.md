@@ -21,6 +21,8 @@ Back up the database with `scripts/backup-db.sh` and put a backup back with `scr
 
 The API logs readable text lines. Set `LOG_FORMAT=logstash` to get one JSON object per line instead (Datadog and most log tools read it without setup), tagged with `service` and `env` (`APP_ENV`, default `local`). Running the API on its own, set them in its environment; docker compose doesn't pass them through yet.
 
+The API also serves metrics at `/actuator/prometheus` (Prometheus / OpenMetrics text, read as is by the Datadog agent's OpenMetrics check), including `shelflife_job_last_success_seconds` for each background job (`square.catalog`, `square.sales`, `digest`). The API port isn't published and the web app forwards only `/api`, so only containers next to the API can read it; see [docs/small-server.md](docs/small-server.md#metrics).
+
 The app is only reachable from this computer. To use it from a phone, reach it over a private network such as [Tailscale](https://tailscale.com) (`tailscale serve --bg 8080` on the server), not a public port: the single shared login is basic sign-in until full accounts arrive in M8. Requests are rate-limited per address (about 20 a second, 10 a second for `/api`, with room for bursts); a client past that gets `429 Too Many Requests` for a few seconds.
 
 ## Connect your Square store

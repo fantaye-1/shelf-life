@@ -47,11 +47,18 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # prometheus: metrics for a monitor (Datadog agent, Prometheus). The API port is not published by
+        # docker compose and nginx forwards only /api, so only containers on the compose network reach it.
+        include: health,prometheus
   endpoint:
     health:
       # Don't reveal component details to anonymous callers.
       show-details: never
+  metrics:
+    tags:
+      # On every metric, matching the log lines' tags, so Datadog joins logs and metrics.
+      service: ${spring.application.name}
+      env: ${APP_ENV:local}
   health:
     mail:
       # The app is healthy even when the mail server is unreachable or not set up; the digest retries.
