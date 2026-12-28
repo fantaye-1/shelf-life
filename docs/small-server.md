@@ -62,3 +62,24 @@ scripts/restore-db.sh backups/shelflife-20261222-080000Z.dump
 It asks first, stops the API, loads the backup into a new database, and only swaps it in when the
 whole backup loaded; then it starts the API again. The data from before is kept as
 `shelflife_before_restore_<time>`, and the script prints how to drop it once everything looks right.
+
+## Metrics
+
+The API serves its metrics at `http://api:8080/actuator/prometheus` inside the compose network (not
+through the web app, and not on a public port). To look at them by hand:
+```sh
+docker compose exec web wget -qO- http://api:8080/actuator/prometheus | grep shelflife_
+```
+(On the small server, add the same `-f docker-compose.yml -f docker-compose.small.yml` as above.)
+
+The ones worth an alert, once a monitor such as the Datadog agent (its OpenMetrics check) reads them:
+
+| Metric | Alert when |
+|---|---|
+| `shelflife_job_last_success_seconds{job="square.sales"}` | more than 1 hour ago (sales stopped coming off batches) |
+| `shelflife_job_last_success_seconds{job="square.catalog"}` | more than 2 hours ago |
+| `shelflife_job_last_success_seconds{job="digest"}` | more than 2 hours ago |
+| `shelflife_digest_emails_total{outcome="failed"}` | it goes up (a store's morning email didn't send) |
+
+A value of 0 means the job hasn't succeeded since the API started. The Square jobs only run when
+`SQUARE_ACCESS_TOKEN` is set.

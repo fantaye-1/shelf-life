@@ -1,5 +1,6 @@
 package com.shelflife.square;
 
+import com.shelflife.monitoring.JobMetrics;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,17 +46,19 @@ public class SquareSyncScheduler {
     private final SquareApi square;
     private final TaskScheduler scheduler;
     private final Clock clock;
+    private final JobMetrics metrics;
     private final AtomicBoolean webhookSyncQueued = new AtomicBoolean();
     private final AtomicBoolean webhookSalesSyncQueued = new AtomicBoolean();
 
     public SquareSyncScheduler(SquareCatalogSync sync, SquareSalesSync sales, SquareProperties properties,
-            SquareApi square, TaskScheduler scheduler, Clock clock) {
+            SquareApi square, TaskScheduler scheduler, Clock clock, JobMetrics metrics) {
         this.sync = sync;
         this.sales = sales;
         this.properties = properties;
         this.square = square;
         this.scheduler = scheduler;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -80,7 +83,7 @@ public class SquareSyncScheduler {
             return;
         }
         try {
-            sync.sync();
+            metrics.run("square.catalog", sync::sync);
         } catch (SquareApiException e) {
             log.warn("Square sync failed: {}", e.getMessage());
         } catch (RuntimeException e) {
@@ -123,7 +126,7 @@ public class SquareSyncScheduler {
             return;
         }
         try {
-            sales.sync();
+            metrics.run("square.sales", sales::sync);
         } catch (SquareApiException e) {
             log.warn("Square sales sync failed: {}", e.getMessage());
         } catch (RuntimeException e) {
