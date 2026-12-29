@@ -27,8 +27,8 @@ MAIL_PROVIDER=smtp
 SMTP_USERNAME=you@gmail.com
 SMTP_PASSWORD=<a Gmail app password>
 ```
-Then set the store's digest address once (`PUT /api/locations/{id}` with `digestEmail`) and restart
-with the same `up -d --no-build` command.
+Restart with the same `up -d --no-build` command, then open **Settings** in the web app and type the
+address under **Morning email** for each store (blank turns it off).
 
 ## Expiration dates from Square
 

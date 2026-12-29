@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { Batch, BatchHistoryEvent, ExpiringReport, Item, NewBatch, NewItem, StoreLocation, WasteRecorded, WasteReport } from './api.models';
+import { Batch, BatchHistoryEvent, ExpiringReport, Item, LocationUpdate, NewBatch, NewItem, StoreLocation, WasteRecorded, WasteReport } from './api.models';
 
 /** Thin typed client for the ShelfLife REST API (same origin; `ng serve` proxies /api to :8080). */
 @Injectable({ providedIn: 'root' })
@@ -10,6 +10,15 @@ export class ShelfApi {
 
   locations(): Observable<StoreLocation[]> {
     return this.http.get<StoreLocation[]>('/api/locations');
+  }
+
+  location(id: string): Observable<StoreLocation> {
+    return this.http.get<StoreLocation>(`/api/locations/${encodeURIComponent(id)}`);
+  }
+
+  /** Replaces a store's name, time zone and morning email (the API's PUT keeps the Square link). */
+  replaceLocation(id: string, body: LocationUpdate): Observable<StoreLocation> {
+    return this.http.put<StoreLocation>(`/api/locations/${encodeURIComponent(id)}`, body);
   }
 
   expiring(locationId: string, withinDays: number): Observable<ExpiringReport> {

@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { MerchantStore } from '../core/merchant.store';
+import { DigestEmailsComponent } from './digest-emails.component';
 
 /** Temporary until app login (M8): which store this browser works for. */
 @Component({
   selector: 'sl-settings',
+  imports: [DigestEmailsComponent],
   template: `
     <h1>Settings</h1>
     <p>
@@ -24,6 +26,9 @@ import { MerchantStore } from '../core/merchant.store';
     </form>
     @if (message()) {
       <p role="status">{{ message() }}</p>
+    }
+    @if (merchant.merchantId(); as id) {
+      <sl-digest-emails [merchantId]="id" />
     }
   `,
   styles: `

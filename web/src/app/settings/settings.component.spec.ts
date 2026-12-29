@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SettingsComponent } from './settings.component';
 
@@ -20,7 +22,10 @@ describe('SettingsComponent', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [SettingsComponent] });
+    TestBed.configureTestingModule({
+      imports: [SettingsComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     fixture = TestBed.createComponent(SettingsComponent);
     page = fixture.nativeElement;
     fixture.detectChanges();
@@ -53,5 +58,14 @@ describe('SettingsComponent', () => {
     expect(status()).toBe('Forgotten.');
     expect(input().value).toBe('');
     expect(forgetButton()).toBeNull();
+  });
+
+  it('shows the morning email section only once a store id is saved', () => {
+    expect(page.querySelector('sl-digest-emails')).toBeNull();
+    save(ID);
+    expect(page.querySelector('sl-digest-emails')).not.toBeNull();
+    forgetButton()!.click();
+    fixture.detectChanges();
+    expect(page.querySelector('sl-digest-emails')).toBeNull();
   });
 });

@@ -87,7 +87,7 @@ npm test         # unit tests with Vitest (no browser needed); CI runs `npm run 
 npm run build    # production build in web/dist/
 ```
 
-Open **Settings** and paste your store's merchant id once; the browser keeps it and sends it as `X-Merchant-Id` until sign-in arrives (M8). The first screen is **Expiring soon**: tap **Update** on a batch to record units sold or thrown away (with the dollar loss), mark it down, or close it when the shelf is empty; **Show history** in the same panel lists everything that happened to that batch, including Square sales and returns, on the store's clock. **Log batch** records a delivery (scan or search the item, then expiry date, quantity and an optional unit cost). Items Square sells by weight are entered and shown in their unit (`1.25` lb), with the cost per lb; everything else stays in whole pieces.
+Open **Settings** and paste your store's merchant id once; the browser keeps it and sends it as `X-Merchant-Id` until sign-in arrives (M8). Below it, **Morning email** sets who gets each store's morning expiry email (blank turns it off). The first screen is **Expiring soon**: tap **Update** on a batch to record units sold or thrown away (with the dollar loss), mark it down, or close it when the shelf is empty; **Show history** in the same panel lists everything that happened to that batch, including Square sales and returns, on the store's clock. **Log batch** records a delivery (scan or search the item, then expiry date, quantity and an optional unit cost). Items Square sells by weight are entered and shown in their unit (`1.25` lb), with the cost per lb; everything else stays in whole pieces.
 
 ### API (early)
 
@@ -120,7 +120,7 @@ Until app login lands (milestone M8), each request names its store with an `X-Me
 
 ### Daily digest
 
-Each store with a `digestEmail` gets one plain-text email per day once its own local clock reaches `DIGEST_SEND_HOUR` (default 7 AM): expired batches still on the shelf, then today, the next 3 days and the next 7 days, with the dollar value at risk. Stores with nothing expiring get no email. The job checks a few minutes past every hour and catches up after downtime. With `MAIL_PROVIDER=log` (the default) the email is written to the log instead of sent; a real mail provider is added before launch.
+Each store with a `digestEmail` (set under **Settings → Morning email** in the web app) gets one plain-text email per day once its own local clock reaches `DIGEST_SEND_HOUR` (default 7 AM): expired batches still on the shelf, then today, the next 3 days and the next 7 days, with the dollar value at risk. Stores with nothing expiring get no email. The job checks a few minutes past every hour and catches up after downtime. With `MAIL_PROVIDER=log` (the default) the email is written to the log instead of sent; a real mail provider is added before launch.
 
 ## Planned stack
 

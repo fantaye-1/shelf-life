@@ -9,6 +9,13 @@ export interface StoreLocation {
   createdAt: string;
 }
 
+/** Body of PUT /api/locations/{id}. A null or blank digestEmail turns the morning email off. */
+export interface LocationUpdate {
+  name: string;
+  timezone: string;
+  digestEmail: string | null;
+}
+
 export type ExpiryWindow = 'EXPIRED' | 'TODAY' | 'NEXT_3_DAYS' | 'NEXT_7_DAYS' | 'LATER';
 
 export type BatchStatus = 'ACTIVE' | 'MARKED_DOWN' | 'SOLD_OUT' | 'WASTED';
