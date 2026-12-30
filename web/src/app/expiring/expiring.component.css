@@ -29,3 +29,5 @@ button:disabled { opacity: 0.6; cursor: default; }
 .history li + li { border-top: 1px solid var(--line); }
 .history time { color: var(--muted); min-width: 8.5rem; }
 button.link { align-self: flex-start; background: none; color: var(--brand); text-decoration: underline; padding: 4px 0; }
+.fix-date { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.fix-date label { max-width: none; }

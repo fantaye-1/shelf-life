@@ -2,7 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
 import { BatchHistoryEvent, ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLocation } from '../core/api.models';
-import { BatchAction, actionDoneMessage, parseActionQuantity } from '../core/batch-actions';
+import { BatchAction, actionDoneMessage, expiryFixedMessage, parseActionQuantity, parseNewExpiry } from '../core/batch-actions';
 import { describeBatchEvent, formatEventTime } from '../core/batch-history';
 import { CentsPipe, ExpiryLabelPipe } from '../core/format';
 import { formatQuantity } from '../core/quantity';
@@ -48,6 +48,8 @@ export class ExpiringComponent implements OnInit {
   /** The batch whose action panel is open (one at a time), and that panel's state. */
   readonly openBatchId = signal<string | null>(null);
   readonly actionQuantity = signal('');
+  /** The "Expiry date" box, preset to the batch's date, for fixing a mistyped one. */
+  readonly newExpiry = signal('');
   readonly actionBusy = signal(false);
   readonly actionError = signal<string | null>(null);
   /** Confirmation of the last recorded action, shown above the list. */
@@ -145,6 +147,7 @@ export class ExpiringComponent implements OnInit {
     }
     this.openBatchId.set(batch.batchId);
     this.actionQuantity.set(String(batch.quantityRemaining));
+    this.newExpiry.set(batch.expiresOn);
     this.actionError.set(null);
     this.clearHistory();
   }
@@ -209,6 +212,35 @@ export class ExpiringComponent implements OnInit {
       next: (lossCents) => {
         this.actionBusy.set(false);
         this.done.set(actionDoneMessage(action, batch.itemName, quantity, lossCents, batch.measureUnit));
+        this.closeActions();
+        this.load();
+      },
+      error: (err) => {
+        this.actionBusy.set(false);
+        this.actionError.set(errorMessage(err));
+      },
+    });
+  }
+
+  /** Fixes a mistyped expiry date, then reloads the list so the batch lands in its new group. */
+  fixExpiry(batch: ExpiringBatch): void {
+    if (this.actionBusy()) {
+      return;
+    }
+    const parsed = parseNewExpiry(this.newExpiry(), batch.expiresOn);
+    if (!parsed.ok) {
+      this.actionError.set(parsed.error);
+      return;
+    }
+    const report = this.report();
+    const storeToday = report?.storeToday ?? batch.expiresOn;
+    const withinDays = report?.withinDays ?? this.withinDays();
+    this.actionBusy.set(true);
+    this.actionError.set(null);
+    this.api.correctExpiry(batch.batchId, parsed.expiresOn).subscribe({
+      next: () => {
+        this.actionBusy.set(false);
+        this.done.set(expiryFixedMessage(batch.itemName, batch.expiresOn, parsed.expiresOn, storeToday, withinDays));
         this.closeActions();
         this.load();
       },

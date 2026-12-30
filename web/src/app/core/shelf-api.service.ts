@@ -55,6 +55,11 @@ export class ShelfApi {
     return this.http.post<Batch>(`/api/batches/${encodeURIComponent(batchId)}/mark-down`, null);
   }
 
+  /** Fixes a mistyped expiry date (yyyy-MM-dd on the store's calendar); the change goes in the batch's history. */
+  correctExpiry(batchId: string, expiresOn: string): Observable<Batch> {
+    return this.http.put<Batch>(`/api/batches/${encodeURIComponent(batchId)}/expires-on`, { expiresOn });
+  }
+
   /** Everything that happened to a batch, oldest first. */
   batchHistory(batchId: string): Observable<BatchHistoryEvent[]> {
     return this.http.get<BatchHistoryEvent[]>(`/api/batches/${encodeURIComponent(batchId)}/history`);

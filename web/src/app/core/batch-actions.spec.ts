@@ -1,4 +1,4 @@
-import { actionDoneMessage, parseActionQuantity } from './batch-actions';
+import { actionDoneMessage, daysBetween, expiryFixedMessage, parseActionQuantity, parseNewExpiry } from './batch-actions';
 
 describe('parseActionQuantity', () => {
   it('accepts a whole number up to what is left', () => {
@@ -47,5 +47,45 @@ describe('actionDoneMessage', () => {
   it('confirms a markdown and a sold-out shelf', () => {
     expect(actionDoneMessage('markDown', 'Bread', 0)).toBe('Bread is marked down.');
     expect(actionDoneMessage('soldOut', 'Bread', 0)).toBe('Bread is sold out.');
+  });
+});
+
+describe('parseNewExpiry', () => {
+  it('takes a real date that differs from the current one', () => {
+    expect(parseNewExpiry(' 2026-12-03 ', '2026-11-23')).toEqual({ ok: true, expiresOn: '2026-12-03' });
+  });
+
+  it('rejects blanks and dates that do not exist', () => {
+    for (const bad of ['', '2026-02-30', '2026-13-01', '12/03/2026', '2026-1-5']) {
+      expect(parseNewExpiry(bad, '2026-11-23'), bad)
+        .toEqual({ ok: false, error: 'Enter the expiry date printed on the package.' });
+    }
+  });
+
+  it('says so when the date is unchanged', () => {
+    expect(parseNewExpiry('2026-11-23', '2026-11-23'))
+      .toEqual({ ok: false, error: 'This batch already expires on 2026-11-23.' });
+  });
+});
+
+describe('daysBetween', () => {
+  it('counts calendar days, across months and the March clock change', () => {
+    expect(daysBetween('2026-11-25', '2026-11-25')).toBe(0);
+    expect(daysBetween('2026-11-25', '2026-12-02')).toBe(7);
+    expect(daysBetween('2026-11-25', '2026-11-23')).toBe(-2);
+    expect(daysBetween('2027-03-13', '2027-03-15')).toBe(2);
+  });
+});
+
+describe('expiryFixedMessage', () => {
+  it('confirms the new and old date', () => {
+    expect(expiryFixedMessage('Whole milk 1 gal', '2026-11-23', '2026-12-02', '2026-11-25', 7))
+      .toBe('Whole milk 1 gal now expires on 2026-12-02 (was 2026-11-23).');
+  });
+
+  it('explains when the batch leaves the list', () => {
+    expect(expiryFixedMessage('Whole milk 1 gal', '2026-11-23', '2026-12-03', '2026-11-25', 7))
+      .toBe('Whole milk 1 gal now expires on 2026-12-03 (was 2026-11-23). '
+        + 'That is more than 7 days away, so it leaves this list for now.');
   });
 });

@@ -297,6 +297,69 @@ describe('ExpiringComponent', () => {
       expect(fixture.componentInstance.actionBusy()).toBe(false);
     });
 
+    function expiryInput(fixture: ComponentFixture<ExpiringComponent>): HTMLInputElement {
+      return el(fixture).querySelector('.actions input[type="date"]') as HTMLInputElement;
+    }
+
+    it('fixes a mistyped expiry date and reloads the list', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      const date = expiryInput(fixture);
+      expect(date.value).toBe('2026-11-23');
+      typeQuantity(fixture, date, '2026-11-30');
+      button(fixture, 'Fix date').click();
+
+      const req = backend.expectOne('/api/batches/c1/expires-on');
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toEqual({ expiresOn: '2026-11-30' });
+      expect(req.request.headers.get('X-Merchant-Id')).toBe(MERCHANT);
+      req.flush({});
+
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('Whole milk 1 gal now expires on 2026-11-30 (was 2026-11-23).');
+      expect(el(fixture).querySelector('.actions')).toBeNull();
+    });
+
+    it('says why a batch moved past the look-ahead leaves the list', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      typeQuantity(fixture, expiryInput(fixture), '2026-12-20');
+      button(fixture, 'Fix date').click();
+      backend.expectOne('/api/batches/c1/expires-on').flush({});
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('more than 7 days away, so it leaves this list for now.');
+    });
+
+    it('catches a blank or unchanged date before calling the API', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      button(fixture, 'Fix date').click();
+      fixture.detectChanges();
+      expect(el(fixture).querySelector('.actions')?.textContent).toContain('This batch already expires on 2026-11-23.');
+
+      typeQuantity(fixture, expiryInput(fixture), '');
+      button(fixture, 'Fix date').click();
+      fixture.detectChanges();
+      expect(el(fixture).querySelector('.actions')?.textContent).toContain('Enter the expiry date printed on the package.');
+      backend.expectNone('/api/batches/c1/expires-on');
+    });
+
+    it('keeps the panel open with the server error when fixing the date fails', () => {
+      const fixture = loaded();
+      openFirst(fixture);
+      typeQuantity(fixture, expiryInput(fixture), '2026-11-28');
+      button(fixture, 'Fix date').click();
+      backend.expectOne('/api/batches/c1/expires-on').flush(
+        { title: 'Conflict', detail: 'This batch is closed and can no longer change.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+      fixture.detectChanges();
+      expect(el(fixture).querySelector('.actions')?.textContent).toContain('can no longer change');
+      expect(button(fixture, 'Fix date').disabled).toBe(false);
+    });
+
     it("shows the batch's history newest first, on the store's clock", () => {
       const fixture = loaded();
       openFirst(fixture);
