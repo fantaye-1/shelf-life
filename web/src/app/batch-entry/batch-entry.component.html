@@ -100,6 +100,13 @@
       </ul>
     }
 
+    @if (sameDayWarning(); as warning) {
+      <div class="notice warn" role="alert">
+        <p>{{ warning }}</p>
+        <button type="button" class="secondary" [disabled]="saving()" (click)="submit(true)">Log anyway</button>
+      </div>
+    }
+
     <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Log batch' }}</button>
   </form>
 }

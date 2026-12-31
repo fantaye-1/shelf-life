@@ -39,6 +39,11 @@ export class ShelfApi {
     return this.http.post<Item>('/api/items', item);
   }
 
+  /** Open batches (active or marked down) at one store, soonest expiry first. */
+  openBatches(locationId: string): Observable<Batch[]> {
+    return this.http.get<Batch[]>('/api/batches', { params: { locationId } });
+  }
+
   logBatch(batch: NewBatch): Observable<Batch> {
     return this.http.post<Batch>('/api/batches', batch);
   }

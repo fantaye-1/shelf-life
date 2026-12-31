@@ -1,6 +1,7 @@
-import { Item } from './api.models';
+import { Batch, Item } from './api.models';
 import {
-  barcodeDigits, isValidGtin, parseDollarsToCents, searchItems, storeToday, validateBatchEntry,
+  barcodeDigits, isValidGtin, parseDollarsToCents, sameDayBatch, sameDayBatchWarning, searchItems, storeClockTime,
+  storeToday, validateBatchEntry,
 } from './batch-entry';
 
 function item(name: string, sku: string | null = null): Item {
@@ -112,5 +113,66 @@ describe('validateBatchEntry', () => {
     for (const quantity of ['1.5', '-3', '', 'ten', '2147483648']) {
       expect(validateBatchEntry({ ...good, quantity }).ok, quantity).toBe(false);
     }
+  });
+});
+
+describe('sameDayBatch', () => {
+  const NY = 'America/New_York';
+  // 8 PM in Dayton on Dec 30 is already Dec 31 in UTC.
+  const NOW = new Date('2026-12-31T01:00:00Z');
+
+  function logged(createdAt: string, overrides: Partial<Batch> = {}): Batch {
+    return {
+      id: createdAt, itemId: 'milk', locationId: 'dayton', expiresOn: '2027-01-08', daysUntilExpiry: 9,
+      expired: false, quantityReceived: 12, quantityRemaining: 12, unitCostCents: null, status: 'ACTIVE',
+      createdAt, ...overrides,
+    };
+  }
+
+  it("finds the same item and date logged earlier on the store's own day", () => {
+    const morning = logged('2026-12-30T14:14:00Z');
+    expect(sameDayBatch([morning], 'milk', 'dayton', '2027-01-08', NY, NOW)).toBe(morning);
+  });
+
+  it('picks the newest when there are several', () => {
+    const first = logged('2026-12-30T14:14:00Z');
+    const second = logged('2026-12-30T20:02:00Z');
+    expect(sameDayBatch([second, first], 'milk', 'dayton', '2027-01-08', NY, NOW)).toBe(second);
+    expect(sameDayBatch([first, second], 'milk', 'dayton', '2027-01-08', NY, NOW)).toBe(second);
+  });
+
+  it("ignores yesterday at the store even when it is the same day in UTC", () => {
+    // 11:30 PM on Dec 29 in Dayton is already Dec 30 in UTC, the same UTC day as the check.
+    const lateYesterday = logged('2026-12-30T04:30:00Z');
+    expect(sameDayBatch([lateYesterday], 'milk', 'dayton', '2027-01-08', NY, new Date('2026-12-30T15:00:00Z'))).toBeNull();
+  });
+
+  it('ignores another item, another date, another store and unreadable times', () => {
+    const batches = [
+      logged('2026-12-30T14:14:00Z', { itemId: 'injera' }),
+      logged('2026-12-30T14:15:00Z', { expiresOn: '2027-01-09' }),
+      logged('2026-12-30T14:16:00Z', { locationId: 'kettering' }),
+      logged('not a time'),
+    ];
+    expect(sameDayBatch(batches, 'milk', 'dayton', '2027-01-08', NY, NOW)).toBeNull();
+  });
+});
+
+describe('sameDayBatchWarning', () => {
+  it("says when it was logged on the store's clock and how much is left", () => {
+    const earlier: Batch = {
+      id: 'b', itemId: 'milk', locationId: 'dayton', expiresOn: '2027-01-08', daysUntilExpiry: 9, expired: false,
+      quantityReceived: 12, quantityRemaining: 10, unitCostCents: null, status: 'ACTIVE', createdAt: '2026-12-30T14:14:00Z',
+    };
+    expect(sameDayBatchWarning(earlier, 'Whole milk 1 gal', null, 'America/New_York')).toBe(
+      'Whole milk 1 gal expiring 2027-01-08 was already logged here today at 9:14 AM (12 logged, 10 left). '
+      + 'If this is another box, tap Log anyway.',
+    );
+    expect(sameDayBatchWarning({ ...earlier, quantityReceived: 3.5, quantityRemaining: 3.5 }, 'Ground beef', 'lb', 'America/New_York'))
+      .toContain('(3.5 lb logged, 3.5 lb left)');
+  });
+
+  it("falls back to the browser's clock for an unknown time zone", () => {
+    expect(storeClockTime('2026-12-30T14:14:00Z', 'Not/AZone')).toMatch(/^\d{1,2}:14\s?[AP]M$/);
   });
 });

@@ -1,8 +1,10 @@
 import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { Item, StoreLocation } from '../core/api.models';
-import { barcodeDigits, isValidGtin, searchItems, storeToday, validateBatchEntry } from '../core/batch-entry';
+import { Item, NewBatch, StoreLocation } from '../core/api.models';
+import {
+  barcodeDigits, isValidGtin, sameDayBatch, sameDayBatchWarning, searchItems, storeToday, validateBatchEntry,
+} from '../core/batch-entry';
 import { CentsPipe } from '../core/format';
 import { quantityOfItem } from '../core/quantity';
 import { MerchantStore } from '../core/merchant.store';
@@ -45,6 +47,9 @@ export class BatchEntryComponent implements OnInit {
   readonly errors = signal<string[]>([]);
   readonly lastLogged = signal<LoggedBatch | null>(null);
 
+  /** A batch like this one was already logged today: the warning, for this item, store and date only. */
+  private readonly sameDay = signal<{ key: string; message: string } | null>(null);
+
   /** Only the newest barcode lookup may update the list. */
   private lookupSeq = 0;
 
@@ -72,6 +77,16 @@ export class BatchEntryComponent implements OnInit {
     const loc = this.location();
     const date = this.expiresOn();
     return loc !== null && /^\d{4}-\d{2}-\d{2}$/.test(date) && date < storeToday(loc.timezone);
+  });
+
+  private readonly entryKey = computed(
+    () => `${this.selectedItem()?.id ?? ''}|${this.locationId() ?? ''}|${this.expiresOn()}`,
+  );
+
+  /** Shown while the item, store and date still match the batch that was already logged today. */
+  readonly sameDayWarning = computed(() => {
+    const warning = this.sameDay();
+    return warning !== null && warning.key === this.entryKey() ? warning.message : null;
   });
 
   ngOnInit(): void {
@@ -154,7 +169,11 @@ export class BatchEntryComponent implements OnInit {
     });
   }
 
-  submit(): void {
+  /**
+   * Checks the form, then whether the same item with the same date was already logged at this store
+   * today; if so it warns first, and `logAnyway` (the warning's button) logs it as another box.
+   */
+  submit(logAnyway = false): void {
     if (this.saving()) {
       return;
     }
@@ -174,12 +193,40 @@ export class BatchEntryComponent implements OnInit {
     }
     this.saving.set(true);
     this.errors.set([]);
-    this.api.logBatch(result.batch).subscribe({
+    if (logAnyway && this.sameDayWarning() !== null) {
+      this.save(result.batch, item!);
+      return;
+    }
+    const key = this.entryKey();
+    const timezone = this.location()?.timezone ?? 'UTC';
+    this.api.openBatches(result.batch.locationId).subscribe({
+      next: (open) => {
+        let earlier = null;
+        try {
+          earlier = sameDayBatch(open, result.batch.itemId, result.batch.locationId, result.batch.expiresOn, timezone);
+        } catch {
+          // An unknown store time zone: skip the check rather than block the delivery.
+        }
+        if (earlier === null) {
+          this.save(result.batch, item!);
+          return;
+        }
+        this.saving.set(false);
+        this.sameDay.set({ key, message: sameDayBatchWarning(earlier, item!.name, item!.measureUnit, timezone) });
+      },
+      // The check only helps; it never stops a delivery from being logged.
+      error: () => this.save(result.batch, item!),
+    });
+  }
+
+  private save(newBatch: NewBatch, item: Item): void {
+    this.api.logBatch(newBatch).subscribe({
       next: (batch) => {
         this.saving.set(false);
+        this.sameDay.set(null);
         this.lastLogged.set({
-          what: quantityOfItem(batch.quantityReceived, item!.measureUnit, item!.name),
-          measureUnit: item!.measureUnit,
+          what: quantityOfItem(batch.quantityReceived, item.measureUnit, item.name),
+          measureUnit: item.measureUnit,
           expiresOn: batch.expiresOn,
           unitCostCents: batch.unitCostCents,
         });

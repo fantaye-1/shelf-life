@@ -70,6 +70,13 @@ describe('BatchEntryComponent', () => {
     c.unitCost.set(unitCost);
   }
 
+  /** Answers the check for a batch already logged today at that store. */
+  function openBatches(batches: Batch[] = [], locationId = DAYTON.id): void {
+    const req = backend.expectOne((r) => r.method === 'GET' && r.url === '/api/batches');
+    expect(req.request.params.get('locationId')).toBe(locationId);
+    req.flush(batches);
+  }
+
   it('asks for the store id before calling the API', () => {
     const fixture = TestBed.createComponent(BatchEntryComponent);
     fixture.detectChanges();
@@ -88,6 +95,7 @@ describe('BatchEntryComponent', () => {
     c.choose(INJERA);
     fill(c, '2026-12-01', '12', '$2.49');
     c.submit();
+    openBatches();
     const req = backend.expectOne('/api/batches');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({
@@ -119,6 +127,7 @@ describe('BatchEntryComponent', () => {
 
     fill(c, '2026-12-01', '3.50', '5.99');
     c.submit();
+    openBatches();
     const req = backend.expectOne('/api/batches');
     expect(req.request.body.quantity).toBe(3.5);
     expect(req.request.body.unitCostCents).toBe(599);
@@ -184,6 +193,7 @@ describe('BatchEntryComponent', () => {
     c.choose(MILK);
     fill(c, '2026-12-01', '3', '');
     c.submit();
+    openBatches([], KETTERING.id);
     const req = backend.expectOne('/api/batches');
     expect(req.request.body.locationId).toBe(KETTERING.id);
     expect(req.request.body.unitCostCents).toBeNull();
@@ -204,6 +214,7 @@ describe('BatchEntryComponent', () => {
     c.choose(MILK);
     fill(c, '2026-12-01', '5', '1');
     c.submit();
+    openBatches();
     backend.expectOne('/api/batches').flush(
       { title: 'Not Found', detail: 'Item not found' },
       { status: 404, statusText: 'Not Found' },
@@ -213,5 +224,79 @@ describe('BatchEntryComponent', () => {
     expect(c.selectedItem()).toEqual(MILK);
     expect(c.quantity()).toBe('5');
     expect(c.saving()).toBe(false);
+  });
+
+  describe('when the same delivery may already be logged', () => {
+    // Logged this instant, so it is today at the store whatever the test machine's clock says.
+    function loggedTodayAtStore(overrides: Partial<Batch> = {}): Batch {
+      return batch({ id: 'earlier', createdAt: new Date().toISOString(), ...overrides });
+    }
+
+    it('warns before logging the same item and date twice in one day, and logs anyway when asked', () => {
+      const fixture = start();
+      const c = fixture.componentInstance;
+      c.choose(MILK);
+      fill(c, '2026-12-01', '12', '');
+      c.submit();
+      openBatches([loggedTodayAtStore({ quantityReceived: 12, quantityRemaining: 10 })]);
+      fixture.detectChanges();
+      backend.expectNone((r) => r.method === 'POST');
+      expect(text(fixture)).toContain('Whole milk 1 gal expiring 2026-12-01 was already logged here today');
+      expect(text(fixture)).toContain('(12 logged, 10 left)');
+      expect(c.saving()).toBe(false);
+
+      const anyway = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+        .find((b) => b.textContent?.includes('Log anyway'))!;
+      anyway.click();
+      const req = backend.expectOne((r) => r.method === 'POST' && r.url === '/api/batches');
+      expect(req.request.body.quantity).toBe(12);
+      req.flush(batch());
+      fixture.detectChanges();
+      expect(c.sameDayWarning()).toBeNull();
+      expect(text(fixture)).toContain('Logged 12 × Whole milk 1 gal');
+    });
+
+    it('drops the warning once the item, date or store changes, and checks again', () => {
+      const fixture = start([DAYTON, KETTERING]);
+      const c = fixture.componentInstance;
+      c.choose(MILK);
+      fill(c, '2026-12-01', '12', '');
+      c.submit();
+      openBatches([loggedTodayAtStore()]);
+      expect(c.sameDayWarning()).not.toBeNull();
+
+      c.expiresOn.set('2026-12-02');
+      expect(c.sameDayWarning()).toBeNull();
+      c.submit(true); // a stale "Log anyway" still checks the new date first
+      openBatches([loggedTodayAtStore()]);
+      backend.expectOne((r) => r.method === 'POST').flush(batch({ expiresOn: '2026-12-02' }));
+    });
+
+    it('logs without asking when the earlier batch is another item, another day or already gone', () => {
+      const fixture = start();
+      const c = fixture.componentInstance;
+      c.choose(MILK);
+      fill(c, '2026-12-01', '12', '');
+      c.submit();
+      openBatches([
+        loggedTodayAtStore({ itemId: INJERA.id }),
+        loggedTodayAtStore({ expiresOn: '2026-12-03' }),
+        batch({ createdAt: '2026-11-01T14:00:00Z' }),
+      ]);
+      backend.expectOne((r) => r.method === 'POST').flush(batch());
+      expect(c.sameDayWarning()).toBeNull();
+    });
+
+    it('still logs when the check itself fails', () => {
+      const fixture = start();
+      const c = fixture.componentInstance;
+      c.choose(MILK);
+      fill(c, '2026-12-01', '12', '');
+      c.submit();
+      backend.expectOne((r) => r.method === 'GET' && r.url === '/api/batches')
+        .flush(null, { status: 500, statusText: 'Server Error' });
+      backend.expectOne((r) => r.method === 'POST').flush(batch());
+      expect(c.lastLogged()).not.toBeNull();
+    });
   });
 });
