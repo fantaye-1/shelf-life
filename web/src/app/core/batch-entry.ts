@@ -1,5 +1,5 @@
-import { Item, NewBatch } from './api.models';
-import { parseQuantity, quantityRule } from './quantity';
+import { Batch, Item, NewBatch } from './api.models';
+import { formatQuantity, parseQuantity, quantityRule } from './quantity';
 
 /**
  * Turns a typed price like "3", "3.5", "$3.49" or "1,299.00" into integer cents without floating
@@ -121,4 +121,40 @@ export function validateBatchEntry(input: BatchEntryInput): BatchEntryResult {
       unitCostCents: unitCostCents ?? null,
     },
   };
+}
+
+/**
+ * The newest open batch of the same item with the same expiry date that was logged at this store
+ * today (by the store's own clock), or null. Two people logging the same delivery would otherwise
+ * count it twice, and every later sale, waste entry and morning email would be off.
+ */
+export function sameDayBatch(
+  batches: readonly Batch[], itemId: string, locationId: string, expiresOn: string, timezone: string,
+  now: Date = new Date(),
+): Batch | null {
+  const today = storeToday(timezone, now);
+  const matches = batches.filter((b) => {
+    const logged = new Date(b.createdAt);
+    return b.itemId === itemId && b.locationId === locationId && b.expiresOn === expiresOn
+      && !Number.isNaN(logged.getTime()) && storeToday(timezone, logged) === today;
+  });
+  return matches.reduce<Batch | null>((newest, b) => (newest === null || b.createdAt > newest.createdAt ? b : newest), null);
+}
+
+/** "3:05 PM" on the store's clock; the browser's clock if the store's zone is unknown. */
+export function storeClockTime(iso: string, timezone: string): string {
+  const options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  const date = new Date(iso);
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...options, timeZone: timezone }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-US', options).format(date);
+  }
+}
+
+/** The warning shown before logging what looks like the same delivery a second time. */
+export function sameDayBatchWarning(batch: Batch, itemName: string, unit: string | null, timezone: string): string {
+  return `${itemName} expiring ${batch.expiresOn} was already logged here today at `
+    + `${storeClockTime(batch.createdAt, timezone)} (${formatQuantity(batch.quantityReceived, unit)} logged, `
+    + `${formatQuantity(batch.quantityRemaining, unit)} left). If this is another box, tap Log anyway.`;
 }
