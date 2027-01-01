@@ -4,6 +4,7 @@ import { Observable, map } from 'rxjs';
 import { BatchHistoryEvent, ExpiringBatch, ExpiringReport, ExpiryWindow, StoreLocation } from '../core/api.models';
 import { BatchAction, actionDoneMessage, expiryFixedMessage, parseActionQuantity, parseNewExpiry } from '../core/batch-actions';
 import { describeBatchEvent, formatEventTime } from '../core/batch-history';
+import { matchesSearch, searchSummary } from '../core/expiring-search';
 import { CentsPipe, ExpiryLabelPipe } from '../core/format';
 import { formatQuantity } from '../core/quantity';
 import { MerchantStore } from '../core/merchant.store';
@@ -67,15 +68,34 @@ export class ExpiringComponent implements OnInit {
     () => this.locations().find((l) => l.id === this.locationId())?.timezone ?? null,
   );
 
-  readonly groups = computed<WindowGroup[]>(() => {
+  /** What was typed in "Find an item"; kept across reloads so staff can act on one item after another. */
+  readonly search = signal('');
+
+  /** The report's batches that match the search (all of them when it is blank). */
+  readonly visibleBatches = computed<ExpiringBatch[]>(() => {
     const report = this.report();
     if (!report) {
       return [];
     }
+    const query = this.search();
+    return report.batches.filter((b) => matchesSearch(b, query));
+  });
+
+  /** "2 of 14 batches match ..." while searching; null when the search is blank or nothing is listed. */
+  readonly searchNote = computed<string | null>(() => {
+    const report = this.report();
+    if (!report || report.batches.length === 0 || !this.search().trim()) {
+      return null;
+    }
+    return searchSummary(this.visibleBatches().length, report.batches.length, this.search());
+  });
+
+  readonly groups = computed<WindowGroup[]>(() => {
+    const batches = this.visibleBatches();
     return WINDOW_TITLES.map(([window, title]) => ({
       window,
       title,
-      batches: report.batches.filter((b) => b.window === window),
+      batches: batches.filter((b) => b.window === window),
     })).filter((group) => group.batches.length > 0);
   });
 
@@ -112,6 +132,19 @@ export class ExpiringComponent implements OnInit {
     }
     this.withinDays.set(days);
     this.load();
+  }
+
+  /** Filters the list as staff type; an open panel whose batch drops out of the list is closed. */
+  setSearch(value: string): void {
+    this.search.set(value);
+    const open = this.openBatchId();
+    if (open && !this.visibleBatches().some((b) => b.batchId === open)) {
+      this.closeActions();
+    }
+  }
+
+  clearSearch(): void {
+    this.setSearch('');
   }
 
   load(): void {
