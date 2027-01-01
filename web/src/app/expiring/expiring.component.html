@@ -62,6 +62,20 @@
 
     @if (r.batches.length === 0) {
       <p class="notice good">Nothing expires in the next {{ r.withinDays }} days.</p>
+    } @else {
+      <div class="search">
+        <label>
+          Find an item
+          <input #find type="search" name="search" autocomplete="off" enterkeyhint="search"
+                 placeholder="Name or SKU" [value]="search()" (input)="setSearch(find.value)">
+        </label>
+        @if (search()) {
+          <button type="button" class="secondary" (click)="clearSearch()">Clear</button>
+        }
+      </div>
+      @if (searchNote(); as note) {
+        <p class="muted" role="status">{{ note }}</p>
+      }
     }
 
     @for (g of groups(); track g.window) {

@@ -147,6 +147,81 @@ describe('ExpiringComponent', () => {
     expect(text(fixture)).toContain('No store locations yet');
   });
 
+  describe('finding an item', () => {
+    function typeSearch(fixture: ComponentFixture<ExpiringComponent>, value: string): void {
+      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('input[name="search"]')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    function names(fixture: ComponentFixture<ExpiringComponent>): string[] {
+      return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.group .name'))
+        .map((n) => n.textContent?.trim() ?? '');
+    }
+
+    it('narrows the list by name or SKU and says how many match', () => {
+      const fixture = start();
+      backend.expectOne('/api/locations').flush([DAYTON]);
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+
+      typeSearch(fixture, 'MILK');
+      expect(names(fixture)).toEqual(['Whole milk 1 gal']);
+      expect(text(fixture)).toContain('1 of 2 batches match "MILK".');
+
+      typeSearch(fixture, 'inj-1');
+      expect(names(fixture)).toEqual(['Injera pack marked down']);
+
+      typeSearch(fixture, 'bread');
+      expect(names(fixture)).toEqual([]);
+      expect(text(fixture)).toContain('No batch matches "bread".');
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.search button')!.click();
+      fixture.detectChanges();
+      expect(names(fixture).length).toBe(2);
+      expect(fixture.componentInstance.search()).toBe('');
+    });
+
+    it('keeps the search after an action reloads the list', () => {
+      const fixture = start();
+      backend.expectOne('/api/locations').flush([DAYTON]);
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+      typeSearch(fixture, 'milk');
+
+      const milk = report().batches[0];
+      fixture.componentInstance.toggleActions(milk);
+      fixture.componentInstance.act(milk, 'markDown');
+      backend.expectOne(`/api/batches/${milk.batchId}/mark-down`).flush({});
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+
+      expect(names(fixture)).toEqual(['Whole milk 1 gal']);
+    });
+
+    it('closes an open panel whose batch no longer matches', () => {
+      const fixture = start();
+      backend.expectOne('/api/locations').flush([DAYTON]);
+      expectReport(DAYTON.id, '7').flush(report());
+      fixture.detectChanges();
+
+      fixture.componentInstance.toggleActions(report().batches[0]);
+      typeSearch(fixture, 'whole');
+      expect(fixture.componentInstance.openBatchId()).toBe('c1');
+      typeSearch(fixture, 'injera');
+      expect(fixture.componentInstance.openBatchId()).toBeNull();
+    });
+
+    it('has no search box when nothing is expiring', () => {
+      const fixture = start();
+      backend.expectOne('/api/locations').flush([DAYTON]);
+      expectReport(DAYTON.id, '7').flush(report({ batches: [] }));
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('input[name="search"]')).toBeNull();
+    });
+  });
+
   describe('actions on a batch', () => {
     function loaded(): ComponentFixture<ExpiringComponent> {
       const fixture = start();

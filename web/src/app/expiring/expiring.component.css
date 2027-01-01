@@ -31,3 +31,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 button.link { align-self: flex-start; background: none; color: var(--brand); text-decoration: underline; padding: 4px 0; }
 .fix-date { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .fix-date label { max-width: none; }
+.search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.search label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; flex: 1 1 14rem; max-width: 24rem; }
+.search button { min-height: 36px; }
