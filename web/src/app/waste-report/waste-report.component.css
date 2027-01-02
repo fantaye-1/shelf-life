@@ -13,3 +13,5 @@ li { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; marg
 .bar { height: 8px; border-radius: 4px; background: var(--chip); margin-top: 6px; overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--danger); border-radius: 4px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+.download { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.download .error { flex-basis: 100%; margin: 0; }

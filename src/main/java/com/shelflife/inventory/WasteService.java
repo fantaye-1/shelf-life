@@ -118,6 +118,35 @@ public class WasteService {
                 entries, itemsById, TOP_ITEMS);
     }
 
+    /**
+     * The same store and months as {@link #report}, as a CSV spreadsheet with one row per waste
+     * record, oldest first, dates and times on the store's clock.
+     */
+    @Transactional(readOnly = true)
+    public WasteExport export(UUID merchantId, UUID locationId, int months) {
+        if (months < 1 || months > MAX_REPORT_MONTHS) {
+            throw new IllegalArgumentException("months must be between 1 and " + MAX_REPORT_MONTHS);
+        }
+        Location location = locations.findByMerchantIdAndId(merchantId, locationId)
+                .orElseThrow(() -> new NotFoundException("Location", locationId));
+        ZoneId zone = location.zone();
+        YearMonth lastMonth = YearMonth.from(location.today(clock));
+        YearMonth firstMonth = lastMonth.minusMonths(months - 1L);
+
+        List<WasteExportRow> rows = waste.findExportRowsAtLocation(merchantId, locationId,
+                WasteReportCalculator.startOf(firstMonth, zone),
+                WasteReportCalculator.startOf(lastMonth.plusMonths(1), zone));
+
+        Set<UUID> itemIds = rows.stream().map(WasteExportRow::itemId).collect(Collectors.toSet());
+        Map<UUID, Item> itemsById = itemIds.isEmpty()
+                ? Map.of()
+                : items.findAllByMerchantIdAndIdIn(merchantId, itemIds).stream()
+                        .collect(Collectors.toMap(Item::getId, Function.identity()));
+
+        String fileName = "shelflife-waste-" + firstMonth + "-to-" + lastMonth + ".csv";
+        return new WasteExport(fileName, WasteCsv.write(rows, itemsById, zone));
+    }
+
     private Batch batch(UUID merchantId, UUID batchId) {
         return batches.findByMerchantIdAndId(merchantId, batchId)
                 .orElseThrow(() -> new NotFoundException("Batch", batchId));

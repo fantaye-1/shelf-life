@@ -3,6 +3,7 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { StoreLocation, WasteReport } from '../core/api.models';
+import { FILE_SAVER } from '../core/file-saver';
 import { merchantInterceptor } from '../core/merchant.interceptor';
 import { MerchantStore } from '../core/merchant.store';
 import { WasteReportComponent } from './waste-report.component';
@@ -38,15 +39,18 @@ function report(overrides: Partial<WasteReport> = {}): WasteReport {
 
 describe('WasteReportComponent', () => {
   let backend: HttpTestingController;
+  let saved: { blob: Blob; fileName: string }[];
 
   beforeEach(() => {
     localStorage.clear();
+    saved = [];
     TestBed.configureTestingModule({
       imports: [WasteReportComponent],
       providers: [
         provideRouter([]),
         provideHttpClient(withInterceptors([merchantInterceptor])),
         provideHttpClientTesting(),
+        { provide: FILE_SAVER, useValue: (blob: Blob, fileName: string) => saved.push({ blob, fileName }) },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -195,5 +199,80 @@ describe('WasteReportComponent', () => {
     backend.expectOne('/api/locations').flush([]);
     fixture.detectChanges();
     expect(text(fixture)).toContain('No store locations yet');
+  });
+
+  function downloadButton(fixture: ComponentFixture<WasteReportComponent>): HTMLButtonElement | undefined {
+    return Array.from(el(fixture).querySelectorAll('button')).find((b) => b.textContent?.includes('Download'));
+  }
+
+  it('downloads the same store and period as a spreadsheet', async () => {
+    const fixture = start();
+    backend.expectOne('/api/locations').flush([DAYTON, KETTERING]);
+    expectReport(DAYTON.id, '6').flush(report());
+    fixture.componentInstance.setMonths('12');
+    expectReport(DAYTON.id, '12').flush(report());
+    fixture.detectChanges();
+
+    downloadButton(fixture)!.click();
+    fixture.detectChanges();
+    const req = backend.expectOne((r) => r.url === '/api/waste/export');
+    expect(req.request.params.get('locationId')).toBe(DAYTON.id);
+    expect(req.request.params.get('months')).toBe('12');
+    expect(req.request.headers.get('X-Merchant-Id')).toBe(MERCHANT);
+    expect(req.request.responseType).toBe('text');
+    expect(text(fixture)).toContain('Preparing…');
+    expect(downloadButton(fixture)).toBeUndefined();
+
+    const csv = 'Date,Time,Item\r\n2026-10-31,23:30,Café au lait\r\n';
+    req.flush(csv, { headers: { 'Content-Disposition': 'attachment; filename="shelflife-waste-2025-12-to-2026-11.csv"' } });
+    fixture.detectChanges();
+
+    expect(saved.length).toBe(1);
+    expect(saved[0].fileName).toBe('shelflife-waste-2025-12-to-2026-11.csv');
+    expect(saved[0].blob.type).toBe('text/csv;charset=utf-8');
+    // The byte order mark is put back so Excel reads accents.
+    const bytes = new Uint8Array(await saved[0].blob.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(bytes)).toBe(csv);
+    expect(downloadButton(fixture)?.disabled).toBe(false);
+  });
+
+  it('names the file from the report when the server gives no name', () => {
+    const fixture = start();
+    backend.expectOne('/api/locations').flush([DAYTON]);
+    expectReport(DAYTON.id, '6').flush(report());
+    fixture.detectChanges();
+
+    fixture.componentInstance.download();
+    backend.expectOne((r) => r.url === '/api/waste/export').flush('Date\r\n');
+    expect(saved[0].fileName).toBe('shelflife-waste-2026-09-to-2026-11.csv');
+  });
+
+  it('shows why a download failed and saves nothing', () => {
+    const fixture = start();
+    backend.expectOne('/api/locations').flush([DAYTON]);
+    expectReport(DAYTON.id, '6').flush(report());
+    fixture.detectChanges();
+
+    downloadButton(fixture)!.click();
+    backend.expectOne((r) => r.url === '/api/waste/export').flush(
+      JSON.stringify({ title: 'Not Found', detail: 'Location not found' }),
+      { status: 404, statusText: 'Not Found' },
+    );
+    fixture.detectChanges();
+    expect(saved.length).toBe(0);
+    expect(el(fixture).querySelector('.download .error')?.textContent).toContain('Location not found');
+    expect(downloadButton(fixture)?.disabled).toBe(false);
+  });
+
+  it('offers no download when nothing was thrown away', () => {
+    const fixture = start();
+    backend.expectOne('/api/locations').flush([DAYTON]);
+    expectReport(DAYTON.id, '6').flush(report({
+      months: [{ month: '2026-11', unitsWasted: 0, knownLossCents: 0, entriesWithUnknownLoss: 0 }],
+      unitsWasted: 0, knownLossCents: 0, entriesWithUnknownLoss: 0, topItems: [],
+    }));
+    fixture.detectChanges();
+    expect(downloadButton(fixture)).toBeUndefined();
   });
 });
