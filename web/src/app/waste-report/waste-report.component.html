@@ -60,6 +60,15 @@
     @if (empty()) {
       <p class="notice good">Nothing was thrown away in this period.</p>
     } @else {
+      <div class="download">
+        <button type="button" class="secondary" (click)="download()" [disabled]="downloading()">
+          {{ downloading() ? 'Preparing…' : 'Download spreadsheet (CSV)' }}
+        </button>
+        <span class="muted">One row per thing thrown away, for your books. Opens in Excel or Google Sheets.</span>
+        @if (downloadError()) {
+          <p class="error" role="alert">{{ downloadError() }}</p>
+        }
+      </div>
       <section aria-labelledby="by-month">
         <h2 id="by-month">By month</h2>
         <ul class="months">

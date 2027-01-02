@@ -2,7 +2,9 @@ package com.shelflife.inventory;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +17,7 @@ import com.shelflife.store.LocationRepository;
 import com.shelflife.store.Merchant;
 import com.shelflife.store.MerchantRepository;
 import com.shelflife.web.CurrentMerchantResolver;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -214,6 +217,47 @@ class WasteReportApiTest {
                         .header(HEADER, otherStore.toString()))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/waste/report").param("locationId", dayton.toString()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void downloadsTheStoresWasteAsASpreadsheet() throws Exception {
+        recordSomeWaste();
+
+        String csv = mvc.perform(get("/api/waste/export").param("locationId", dayton.toString()).param("months", "2")
+                        .header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/csv"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"shelflife-waste-2026-10-to-2026-11.csv\""))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        // Dayton only (Columbus's 5 milk is left out), oldest first, on Dayton's clock.
+        assertThat(csv.substring(1).split("\r\n")).containsExactly(
+                "Date,Time,Item,SKU,Barcode,Expires on,Quantity,Unit,Unit cost,Loss",
+                "2026-10-31,23:30,Whole milk 1 gal,,,2026-11-24,2,pieces,2.50,5.00",
+                "2026-11-01,00:30,Injera pack,,,2026-11-24,3,pieces,,",
+                "2026-11-24,22:00,Whole milk 1 gal,,,2026-11-24,1,pieces,2.50,2.50");
+
+        String thisMonth = mvc.perform(get("/api/waste/export").param("locationId", dayton.toString())
+                        .param("months", "1").header(HEADER, zmarket.toString()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(thisMonth.substring(1).split("\r\n")).hasSize(3);
+    }
+
+    @Test
+    void theSpreadsheetChecksItsInputAndIsScopedToTheMerchant() throws Exception {
+        recordSomeWaste();
+
+        mvc.perform(get("/api/waste/export").param("locationId", dayton.toString()).param("months", "25")
+                        .header(HEADER, zmarket.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        mvc.perform(get("/api/waste/export").param("locationId", dayton.toString())
+                        .header(HEADER, otherStore.toString()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/waste/export").param("locationId", dayton.toString()))
                 .andExpect(status().isUnauthorized());
     }
 }

@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Batch, BatchHistoryEvent, ExpiringReport, Item, LocationUpdate, NewBatch, NewItem, StoreLocation, WasteRecorded, WasteReport } from './api.models';
@@ -76,6 +76,15 @@ export class ShelfApi {
     });
   }
 
+  /** The same store and months as the waste report, one row per thing thrown away, as CSV text. */
+  wasteExport(locationId: string, months: number): Observable<HttpResponse<string>> {
+    return this.http.get('/api/waste/export', {
+      params: { locationId, months: String(months) },
+      observe: 'response',
+      responseType: 'text',
+    });
+  }
+
   markSoldOut(batchId: string): Observable<Batch> {
     return this.http.post<Batch>(`/api/batches/${encodeURIComponent(batchId)}/sold-out`, null);
   }
@@ -87,11 +96,21 @@ export function errorMessage(err: unknown): string {
     if (err.status === 0) {
       return "Can't reach the ShelfLife server. Check the connection and try again.";
     }
-    const detail = (err.error as { detail?: unknown } | null)?.detail;
+    const body = typeof err.error === 'string' ? parseJson(err.error) : err.error;
+    const detail = (body as { detail?: unknown } | null)?.detail;
     if (typeof detail === 'string' && detail.trim()) {
       return detail;
     }
     return `The server answered with an error (${err.status}).`;
   }
   return 'Something went wrong.';
+}
+
+/** A text answer (such as a CSV download's error) may still hold problem+json. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }

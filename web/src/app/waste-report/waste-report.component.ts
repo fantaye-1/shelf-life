@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StoreLocation, WasteReport } from '../core/api.models';
+import { FILE_SAVER, attachmentFileName } from '../core/file-saver';
 import { CentsPipe } from '../core/format';
 import { MerchantStore } from '../core/merchant.store';
 import { quantityWithNoun } from '../core/quantity';
@@ -16,6 +17,7 @@ import { MonthBar, REPORT_MONTH_OPTIONS, monthBars, monthLabel, noWaste, shownLo
 })
 export class WasteReportComponent implements OnInit {
   private readonly api = inject(ShelfApi);
+  private readonly saveFile = inject(FILE_SAVER);
   protected readonly merchant = inject(MerchantStore);
   protected readonly monthOptions = REPORT_MONTH_OPTIONS;
   protected readonly monthLabel = monthLabel;
@@ -30,6 +32,8 @@ export class WasteReportComponent implements OnInit {
   readonly report = signal<WasteReport | null>(null);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
+  readonly downloading = signal(false);
+  readonly downloadError = signal<string | null>(null);
 
   readonly bars = computed<MonthBar[]>(() => monthBars(this.report()?.months ?? []));
   readonly empty = computed(() => {
@@ -81,6 +85,7 @@ export class WasteReportComponent implements OnInit {
     const seq = ++this.requestSeq;
     this.loading.set(true);
     this.error.set(null);
+    this.downloadError.set(null);
     this.api.wasteReport(locationId, this.months()).subscribe({
       next: (report) => {
         if (seq === this.requestSeq) {
@@ -94,6 +99,32 @@ export class WasteReportComponent implements OnInit {
           this.error.set(errorMessage(err));
           this.loading.set(false);
         }
+      },
+    });
+  }
+
+  /** Saves the same store and months as a CSV file, one row per thing thrown away, for the books. */
+  download(): void {
+    const locationId = this.locationId();
+    const report = this.report();
+    if (!locationId || !report || this.downloading()) {
+      return;
+    }
+    const fallback = `shelflife-waste-${report.firstMonth}-to-${report.lastMonth}.csv`;
+    this.downloading.set(true);
+    this.downloadError.set(null);
+    this.api.wasteExport(locationId, this.months()).subscribe({
+      next: (response) => {
+        const text = response.body ?? '';
+        // The browser drops the byte order mark when it reads the answer; Excel needs it for "Café".
+        const csv = text.startsWith('\uFEFF') ? text : '\uFEFF' + text;
+        this.saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+          attachmentFileName(response.headers.get('Content-Disposition'), fallback));
+        this.downloading.set(false);
+      },
+      error: (err) => {
+        this.downloadError.set(errorMessage(err));
+        this.downloading.set(false);
       },
     });
   }

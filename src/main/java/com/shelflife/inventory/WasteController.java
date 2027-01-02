@@ -2,7 +2,12 @@ package com.shelflife.inventory;
 
 import com.shelflife.web.CurrentMerchant;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,5 +40,20 @@ public class WasteController {
     public WasteReport report(@CurrentMerchant UUID merchantId, @RequestParam UUID locationId,
             @RequestParam(defaultValue = "" + WasteService.DEFAULT_REPORT_MONTHS) int months) {
         return service.report(merchantId, locationId, months);
+    }
+
+    /**
+     * The same store and months as the report, one row per waste record, as a CSV file a
+     * spreadsheet opens (for bookkeeping and shrink records).
+     */
+    @GetMapping("/export")
+    public ResponseEntity<String> export(@CurrentMerchant UUID merchantId, @RequestParam UUID locationId,
+            @RequestParam(defaultValue = "" + WasteService.DEFAULT_REPORT_MONTHS) int months) {
+        WasteExport export = service.export(merchantId, locationId, months);
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(export.fileName()).build().toString())
+                .body(export.csv());
     }
 }

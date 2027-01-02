@@ -7,6 +7,11 @@ describe('errorMessage', () => {
     expect(errorMessage(err)).toBe('Location not found');
   });
 
+  it('reads the detail from a text answer, such as a failed download', () => {
+    const err = new HttpErrorResponse({ status: 400, error: '{"title":"Bad Request","detail":"months must be between 1 and 24"}' });
+    expect(errorMessage(err)).toBe('months must be between 1 and 24');
+  });
+
   it('explains an unreachable server', () => {
     expect(errorMessage(new HttpErrorResponse({ status: 0 }))).toContain("Can't reach");
   });

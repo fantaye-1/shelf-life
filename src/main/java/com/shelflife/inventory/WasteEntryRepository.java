@@ -30,4 +30,18 @@ public interface WasteEntryRepository extends Repository<WasteEntry, UUID> {
             order by w.recordedAt asc""")
     List<WastedUnits> findWastedUnitsAtLocation(@Param("merchantId") UUID merchantId,
             @Param("locationId") UUID locationId, @Param("from") Instant from, @Param("to") Instant to);
+
+    /**
+     * Waste at one store in a time window with each record's batch details, for the spreadsheet
+     * download. End is exclusive. Like the report, the join also matches on merchant.
+     */
+    @Query("""
+            select new com.shelflife.inventory.WasteExportRow(b.itemId, b.expiresOn, b.unitCostCents,
+                w.quantity, w.quantityScale, w.lossCents, w.recordedAt)
+            from WasteEntry w join Batch b on b.id = w.batchId and b.merchantId = w.merchantId
+            where w.merchantId = :merchantId and b.locationId = :locationId
+              and w.recordedAt >= :from and w.recordedAt < :to
+            order by w.recordedAt asc, w.id asc""")
+    List<WasteExportRow> findExportRowsAtLocation(@Param("merchantId") UUID merchantId,
+            @Param("locationId") UUID locationId, @Param("from") Instant from, @Param("to") Instant to);
 }
