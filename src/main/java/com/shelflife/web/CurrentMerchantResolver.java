@@ -1,6 +1,9 @@
 package com.shelflife.web;
 
+import com.shelflife.billing.SubscriptionStatus;
+import com.shelflife.store.Merchant;
 import com.shelflife.store.MerchantRepository;
+import java.time.Clock;
 import java.util.UUID;
 import org.springframework.core.MethodParameter;
 import org.springframework.stereotype.Component;
@@ -12,16 +15,27 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 /**
  * Resolves {@link CurrentMerchant} parameters. Temporary: trusts a request header until app login (M8),
  * so the API must not be exposed publicly before then.
+ *
+ * <p>It is also where a closed store (trial ended, or cancelled) is stopped: every call that needs the
+ * caller's store answers 402, except those marked {@link OpenToClosedStores}. Nothing is deleted, so
+ * the store's data is all there again once it picks a plan.
  */
 @Component
 public class CurrentMerchantResolver implements HandlerMethodArgumentResolver {
 
     public static final String HEADER = "X-Merchant-Id";
 
-    private final MerchantRepository merchants;
+    static final String TRIAL_ENDED = "Your free trial of ShelfLife has ended. Pick a plan to keep using it; "
+            + "your batches and history are kept.";
+    static final String CANCELLED = "This store's ShelfLife subscription has ended. Renew it to keep using "
+            + "ShelfLife; your batches and history are kept.";
 
-    public CurrentMerchantResolver(MerchantRepository merchants) {
+    private final MerchantRepository merchants;
+    private final Clock clock;
+
+    public CurrentMerchantResolver(MerchantRepository merchants, Clock clock) {
         this.merchants = merchants;
+        this.clock = clock;
     }
 
     @Override
@@ -43,9 +57,17 @@ public class CurrentMerchantResolver implements HandlerMethodArgumentResolver {
         } catch (IllegalArgumentException e) {
             throw new UnknownMerchantException(HEADER + " is not a valid id");
         }
-        if (!merchants.existsById(id)) {
-            throw new UnknownMerchantException("Unknown merchant");
+        Merchant merchant = merchants.findById(id)
+                .orElseThrow(() -> new UnknownMerchantException("Unknown merchant"));
+        if (!openToClosedStores(parameter) && !merchant.entitlements(clock.instant(), 1).open()) {
+            throw new StoreClosedException(
+                    merchant.getSubscriptionStatus() == SubscriptionStatus.TRIALING ? TRIAL_ENDED : CANCELLED);
         }
         return id;
+    }
+
+    private static boolean openToClosedStores(MethodParameter parameter) {
+        return parameter.hasMethodAnnotation(OpenToClosedStores.class)
+                || parameter.getContainingClass().isAnnotationPresent(OpenToClosedStores.class);
     }
 }

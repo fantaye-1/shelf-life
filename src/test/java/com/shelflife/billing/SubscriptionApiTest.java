@@ -2,8 +2,10 @@ package com.shelflife.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -100,6 +103,57 @@ class SubscriptionApiTest {
                 .andExpect(jsonPath("$.plan").value("STORE"))
                 .andExpect(jsonPath("$.status").value("TRIALING"))
                 .andExpect(jsonPath("$.locations").value(0));
+    }
+
+    @Test
+    void aStoreWhoseTrialEndedGets402EverywhereButItsSubscription() throws Exception {
+        Merchant store = new Merchant("Late Store");
+        store.startTrial(Instant.now().minus(Duration.ofDays(31)));
+        store = merchants.save(store);
+        String id = store.getId().toString();
+
+        for (String path : new String[] {"/api/locations", "/api/items", "/api/waste?from=2026-01-01T00:00:00Z"
+                + "&to=2026-02-01T00:00:00Z"}) {
+            mvc.perform(get(path).header(HEADER, id))
+                    .andExpect(status().isPaymentRequired())
+                    .andExpect(jsonPath("$.title").value("Store closed"))
+                    .andExpect(jsonPath("$.detail").value(containsString("free trial")));
+        }
+        mvc.perform(post("/api/locations").header(HEADER, id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Dayton\",\"timezone\":\"America/New_York\"}"))
+                .andExpect(status().isPaymentRequired());
+        assertThat(locations.findAllByMerchantIdOrderByNameAsc(store.getId())).isEmpty();
+
+        mvc.perform(get("/api/subscription").header(HEADER, id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.open").value(false));
+    }
+
+    @Test
+    void aCancelledStoreIsToldToRenew() throws Exception {
+        Merchant store = new Merchant("Gone Store");
+        store.updateSubscription(Plan.STORE_PLUS, SubscriptionStatus.CANCELED);
+        store = merchants.save(store);
+
+        mvc.perform(get("/api/locations").header(HEADER, store.getId().toString()))
+                .andExpect(status().isPaymentRequired())
+                .andExpect(jsonPath("$.detail").value(containsString("Renew")));
+    }
+
+    @Test
+    void openStoresKeepWorking() throws Exception {
+        Merchant trial = merchants.save(new Merchant("Trial Store"));
+        Merchant pastDue = new Merchant("Late Payer");
+        pastDue.updateSubscription(Plan.STORE, SubscriptionStatus.PAST_DUE);
+        pastDue = merchants.save(pastDue);
+        Merchant complimentary = new Merchant("Own Store");
+        complimentary.updateSubscription(Plan.STORE, SubscriptionStatus.COMPLIMENTARY);
+        complimentary = merchants.save(complimentary);
+
+        for (Merchant store : new Merchant[] {trial, pastDue, complimentary}) {
+            mvc.perform(get("/api/locations").header(HEADER, store.getId().toString()))
+                    .andExpect(status().isOk());
+        }
     }
 
     @Test
